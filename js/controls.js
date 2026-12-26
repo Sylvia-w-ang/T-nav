@@ -1,5 +1,7 @@
 // Camera rigs, input and walking. Two modes: 'map' (pan, zoom, turn) and 'walk' (third person).
 import { dist } from './router.js';
+const EDGE_X = 950, EDGE_Y = 1000; // walkable limits, metres from the origin
+export const STROLL = 3.4, SLOWEST = 1.4, FASTEST = 60; // metres per second
 const FAR = 3000; // metres, furthest zoom
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -12,11 +14,26 @@ export function createWorld(data, graph) {
   const solid = (x, y) => { const c = cells.get(key(x, y)); return c?.s.find(s => inside(s.r[0], x, y) && !s.r.slice(1).some(h => inside(h, x, y))); };
   // Mapped paths win over walls: passages under and through buildings stay open.
   const free = (x, y) => !solid(x, y) || cells.get(key(x, y)).e.some(o => segd(o.p, o.q, x, y) < 1.7);
-  return { solid, free };
+  /** Walk from (x, y) by (dx, dy), sliding along walls. Half-metre steps, so no speed can jump a wall. */
+  function advance(x, y, dx, dy) {
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.5)); dx /= n; dy /= n;
+    for (let i = 0; i < n; i++) {
+      const a = clamp(x + dx, -EDGE_X, EDGE_X), b = clamp(y + dy, -EDGE_Y, EDGE_Y), stuck = !free(x, y);
+      if (stuck || free(a, b)) { x = a; y = b; } else if (free(a, y)) x = a; else if (free(x, b)) y = b; else break;
+    }
+    return [x, y];
+  }
+  /** Closest point to (x, y) that is out in the open, for dropping someone on a building. */
+  function openSpot(x, y) {
+    x = clamp(x, -EDGE_X, EDGE_X); y = clamp(y, -EDGE_Y, EDGE_Y);
+    for (let r = 0; r < 160; r += 1.5) for (let k = 0, n = Math.max(1, Math.ceil(r * 3)); k < n; k++) { const a = x + r * Math.sin(k / n * 2 * Math.PI), b = y + r * Math.cos(k / n * 2 * Math.PI); if (Math.abs(a) <= EDGE_X && Math.abs(b) <= EDGE_Y && !solid(a, b)) return [a, b]; }
+    return [x, y];
+  }
+  return { solid, free, advance, openSpot };
 }
 
 export function createControls(canvas, S, world, on) {
-  const { camera, me } = S, map = { x: 0, z: 40, d: 980, yaw: -0.29, tilt: 0.92 }, goal = { ...map }, walk = { x: 0, z: 0, yaw: 0, pitch: 0.36, d: 15, face: 0, phase: 0, amt: 0 };
+  const { camera, me } = S, map = { x: 0, z: 40, d: 980, yaw: -0.29, tilt: 0.92 }, goal = { ...map }, walk = { x: 0, z: 0, yaw: 0, pitch: 0.36, d: 15, face: 0, phase: 0, amt: 0, speed: STROLL, back: 0 };
   const keys = new Set(), ptr = new Map(), stick = { x: 0, y: 0 }; let mode = 'map', moved = 0, pinch = null, W = 1, H = 1, auto = null, spun = 0;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ray = new S.THREE.Raycaster(), ndc = new S.THREE.Vector2(), plane = new S.THREE.Plane(new S.THREE.Vector3(0, 1, 0), 0), hit = new S.THREE.Vector3();
@@ -37,18 +54,20 @@ export function createControls(canvas, S, world, on) {
     else if (e.buttons & 2 || e.shiftKey || e.ctrlKey) { goal.yaw -= dx * 0.005; goal.tilt = clamp(goal.tilt + dy * 0.004, 0.45, 1.5); }
     else { const k = goal.d * 0.83 / H, c = Math.cos(goal.yaw), s = Math.sin(goal.yaw), v = dy / Math.sin(goal.tilt); goal.x -= (dx * c + v * s) * k; goal.z -= (v * c - dx * s) * k; bound(); }
   });
-  const up = e => { if (ptr.delete(e.pointerId) && e.type === 'pointerup' && moved < 6 && mode === 'map') on.pick(pick(e)); pinch = null; };
+  const up = e => { if (ptr.delete(e.pointerId) && e.type === 'pointerup' && moved < 6 && mode === 'map') on.pick(pick(e), spot(e)); pinch = null; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -120, 120) * 0.0016); if (mode === 'map') zoomAt(e, f); else walk.d = clamp(walk.d * f, 5, 60); }, { passive: false });
   const MOVE = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, ShiftLeft: 1, ShiftRight: 1 };
-  addEventListener('keydown', e => { if (e.target.closest?.('input,button,a') && !(e.target.closest('button') && /^Key/.test(e.code)) || e.metaKey || e.ctrlKey) return; if (MOVE[e.code]) { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); } });
+  addEventListener('keydown', e => { if (e.target.closest?.('input,button,a') && !(e.target.closest('button,[type=range]') && /^(Key|Shift)/.test(e.code)) || e.metaKey || e.ctrlKey) return; if (MOVE[e.code]) { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); } });
   addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
-  // Which building is under the cursor? March along the ray against footprints: cheap enough for hover.
-  function pick(e) {
-    aim(e); const o = ray.ray.origin, d = ray.ray.direction; if (d.y > -0.01) return -1;
-    for (let t = Math.max((o.y - 90) / -d.y, 0), end = o.y / -d.y; t < end; t += 1.5) { const x = o.x + d.x * t, y = o.y + d.y * t, s = world.solid(x, -(o.z + d.z * t)); if (s && y <= s.hi / 10) return s.b; }
-    return -1;
+  // What is under the cursor? March along the ray against footprints: cheap enough for hover.
+  const pick = e => march(e)?.b ?? -1;
+  function spot(e) { const m = march(e); if (m) return [m.x, m.y]; const g = groundAt(e); return g && [g.x, -g.z]; }
+  function march(e) {
+    aim(e); const o = ray.ray.origin, d = ray.ray.direction; if (d.y > -0.01) return null;
+    for (let t = Math.max((o.y - 90) / -d.y, 0), end = o.y / -d.y; t < end; t += 1.5) { const x = o.x + d.x * t, y = o.y + d.y * t, s = world.solid(x, -(o.z + d.z * t)); if (s && y <= s.hi / 10) return { b: s.b, x, y: -(o.z + d.z * t) }; }
+    return null;
   }
   const axis = () => [(keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x, (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown')) + stick.y];
 
@@ -65,24 +84,24 @@ export function createControls(canvas, S, world, on) {
     if (auto) {
       if (mag > 0.1) { auto = null; on.auto(false); }
       else if (!auto.paused) {
-        auto.at = Math.min(auto.at + auto.v * dt, auto.len); const p = pointAt(auto.pts, auto.at), q = pointAt(auto.pts, Math.min(auto.at + 7, auto.len));
+        auto.at = Math.min(auto.at + Math.min(auto.v * walk.speed / STROLL, 150) * dt, auto.len); const p = pointAt(auto.pts, auto.at), q = pointAt(auto.pts, Math.min(auto.at + 7, auto.len));
         walk.x = p[0]; walk.z = -p[1]; if (dist(p, q) > 0.5) walk.face = Math.atan2(q[0] - p[0], -(q[1] - p[1])); speed = 7;
         if (!ptr.size && !spun) walk.yaw += wrap(walk.face + Math.PI - walk.yaw) * (1 - Math.exp(-dt * 1.6));
         if (auto.at >= auto.len) { auto = null; on.auto(false, true); }
       }
     } else if (mag > 0.1) {
-      speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') || mag > 0.95 && stick.run ? 9 : 3.4) * mag;
+      speed = Math.min(walk.speed * (keys.has('ShiftLeft') || keys.has('ShiftRight') || mag > 0.95 && stick.run ? 2.6 : 1), 80) * mag;
       const a = walk.yaw + Math.PI + Math.atan2(-ax, ay), dx = Math.sin(a) * speed * dt, dz = Math.cos(a) * speed * dt; walk.face = a;
-      const x = clamp(walk.x + dx, -950, 950), z = clamp(walk.z + dz, -1000, 1000), stuck = !world.free(walk.x, -walk.z);
-      if (stuck || world.free(x, -z)) { walk.x = x; walk.z = z; } else if (world.free(x, -walk.z)) walk.x = x; else if (world.free(walk.x, -z)) walk.z = z;
+      const [x, y] = world.advance(walk.x, -walk.z, dx, -dz); walk.x = x; walk.z = -y;
       if (!ptr.size && !spun && ay > 0) walk.yaw += wrap(walk.face + Math.PI - walk.yaw) * dt * 0.7 * Math.abs(ax);
     }
     walk.amt += ((speed ? 1 : 0) - walk.amt) * Math.min(1, dt * 10); walk.phase += dt * Math.min(speed, 8) * 2.1;
     const g = me.group; g.position.x = walk.x; g.position.z = walk.z; g.rotation.y += wrap(walk.face - g.rotation.y) * Math.min(1, dt * 12); me.step(walk.phase, walk.amt);
-    const h = Math.cos(walk.pitch) * walk.d; camera.position.set(walk.x + Math.sin(walk.yaw) * h, 1.6 + Math.sin(walk.pitch) * walk.d, walk.z + Math.cos(walk.yaw) * h); camera.lookAt(walk.x, 2.2, walk.z); S.scene.fog.near = 350; S.scene.fog.far = 1900; on.wide(0.95);
+    walk.back += ((auto ? 0 : Math.max(0, speed - 9) * 0.45) - walk.back) * Math.min(1, dt * 2.5); // pull back when moving fast
+    const D = walk.d + walk.back, h = Math.cos(walk.pitch) * D; camera.position.set(walk.x + Math.sin(walk.yaw) * h, 1.6 + Math.sin(walk.pitch) * D, walk.z + Math.cos(walk.yaw) * h); camera.lookAt(walk.x, 2.2, walk.z); S.scene.fog.near = 350; S.scene.fog.far = 1900; on.wide(0.95);
   }
   return {
-    step, walk, map, goal, stick, get mode() { return mode; }, get auto() { return auto; },
+    step, spot, walk, map, goal, stick, get mode() { return mode; }, get auto() { return auto; },
     setMode(m) { if (m === mode) return; if (m === 'map') { Object.assign(goal, { x: walk.x, z: walk.z, d: 420, yaw: wrap(walk.yaw), tilt: 1 }); Object.assign(map, goal, { d: 60 }); auto = null; on.auto(false); } mode = m; me.group.visible = m === 'walk'; },
     place(x, y, face) { walk.x = x; walk.z = -y; if (face !== undefined) { walk.face = face; walk.yaw = face + Math.PI; me.group.rotation.y = face; } },
     play(pts, len, v) { auto = { pts, len, v, at: 0, paused: false }; spun = 0; const p = pts[0], q = pointAt(pts, 8); this.place(p[0], p[1], Math.atan2(q[0] - p[0], -(q[1] - p[1]))); },

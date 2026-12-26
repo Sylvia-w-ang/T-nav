@@ -1,7 +1,7 @@
 import { buildGraph, findRoute, search, floorHint, dist, KIND } from './router.js';
 import { createScene, shared } from './scene.js';
 import { createLabels } from './labels.js';
-import { createControls, createWorld, pointAt } from './controls.js';
+import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js';
 
 const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
@@ -24,7 +24,7 @@ function start(data) {
   const C = createControls($('view'), S, world, {
     wide: w => { shared.uWide.value = w; const k = w < 1 ? 1.1 : w * 2.1; S.pins.forEach(p => p.scale.setScalar(k)); },
     hover: b => { shared.uHover.value = b < 0 ? -9 : b; $('view').classList.toggle('over', byB.has(b)); },
-    pick: b => { closeList(); const p = byB.get(b); if (!p) { if (st.sel) { st.sel = null; paint(); } return; } st.sel = p; paint(); },
+    pick: (b, at) => { closeList(); if (arming) { if (at) dropAt(at); return; } const p = byB.get(b); if (!p) { if (st.sel) { st.sel = null; paint(); } return; } st.sel = p; paint(); },
     auto: (on, arrived) => { const b = $('play'); if (b) b.textContent = on ? 'Pause' : 'Show me'; if (arrived) banner(); },
   });
 
@@ -70,11 +70,41 @@ function start(data) {
   }
   function sizes() { const s = document.documentElement.style; s.setProperty('--panel-h', $('panel').offsetHeight + 'px'); s.setProperty('--card-h', ($('card').hidden ? 0 : $('card').offsetHeight) + 'px'); }
 
+  // ---- drop the walker anywhere ----
+  let arming = false;
+  const hintText = m => (arming ? 'Click the spot where you want to stand. Esc to cancel.' : m === 'map' ? 'Drag to move, scroll to zoom, right-drag to turn. Click a building.' : 'W A S D to walk, Shift to run, [ and ] for speed, drag to look.');
+  function arm(on) { arming = on; body.classList.toggle('arming', on); $('drop').setAttribute('aria-pressed', on); $('hint').textContent = hintText(C.mode); if (on) say('Pick a spot on the map', 'You will be dropped there to walk around'); else if (!st.nav) $('banner').hidden = true; }
+  function say(a, b) { $('banner').hidden = false; $('banner').children[0].textContent = a; $('banner').children[1].textContent = b; $('banner').querySelector('b').style.width = 0; }
+  function dropAt([x, y]) {
+    const [a, b] = world.openSpot(x, y); arm(false); C.stop(); C.place(a, b, C.map.yaw + Math.PI); C.walk.d = 15; C.walk.pitch = 0.36; view('walk'); st.nav = false; $('banner').hidden = true;
+    if (phone()) $('card').classList.add('short'); paint(); $('view').focus({ preventScroll: true });
+  }
+  {
+    const btn = $('drop'), ghost = $('ghost'); let from = null, dragged = false; ghost.innerHTML = btn.innerHTML;
+    const over = e => document.elementFromPoint(e.clientX, e.clientY) === $('view');
+    btn.onpointerdown = e => { from = [e.clientX, e.clientY]; dragged = false; btn.setPointerCapture(e.pointerId); };
+    btn.onpointermove = e => {
+      if (!from) return; if (!dragged && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 8) { dragged = true; if (C.mode === 'walk') view('map'); ghost.hidden = false; }
+      if (dragged) { ghost.style.translate = `${e.clientX}px ${e.clientY}px`; ghost.style.opacity = over(e) ? 1 : 0.5; }
+    };
+    btn.onpointerup = e => { if (dragged) { ghost.hidden = true; const at = over(e) && C.spot(e); if (at) dropAt(at); } from = null; };
+    btn.onpointercancel = () => { from = null; ghost.hidden = true; };
+    btn.onclick = () => { if (dragged) { dragged = false; return; } const on = !arming; if (on && C.mode === 'walk') view('map'); arm(on); };
+  }
+
+  // ---- walking speed: the slider is exponential, so slow speeds stay easy to set ----
+  const K = Math.log(FASTEST / SLOWEST);
+  function setPace(t) { t = Math.min(100, Math.max(0, t)); C.walk.speed = SLOWEST * Math.exp(K * t / 100); $('pace').value = t; const k = Math.round(C.walk.speed * 3.6) + ' km/h'; $('kmh').textContent = k; $('pace').setAttribute('aria-valuetext', k); try { localStorage.setItem('pace', t); } catch { /* private mode */ } }
+  let saved = null; try { saved = localStorage.getItem('pace'); } catch { /* private mode */ }
+  setPace(saved === null || !Number.isFinite(+saved) ? Math.round(Math.log(STROLL / SLOWEST) / K * 100) : +saved);
+  $('pace').oninput = () => setPace(+$('pace').value); $('pace').onpointerup = () => $('view').focus({ preventScroll: true });
+
   // ---- views ----
   function view(m) {
+    if (arming && m === 'walk') arm(false);
     C.setMode(m); body.className = m; shared.uCut.value = m === 'walk' ? 1 : 0; $('v-map').setAttribute('aria-pressed', m === 'map'); $('v-walk').setAttribute('aria-pressed', m === 'walk');
     if (m === 'map') { $('banner').hidden = true; st.nav = false; if (st.route) frame(); } shared.uHover.value = -9;
-    $('hint').textContent = m === 'map' ? 'Drag to move, scroll to zoom, right-drag to turn. Click a building.' : 'W A S D to walk, Shift to run, drag to look.'; sizes();
+    $('hint').textContent = hintText(m); sizes();
   }
   function enterWalk() {
     if (C.mode === 'walk') return;
@@ -134,9 +164,9 @@ function start(data) {
   $('zin').onclick = () => (C.goal.d = Math.max(60, C.goal.d / 1.5)); $('zout').onclick = () => (C.goal.d = Math.min(3000, C.goal.d * 1.5));
   $('north').onclick = () => { C.goal.yaw = Math.round(C.goal.yaw / (2 * Math.PI)) * 2 * Math.PI; };
   addEventListener('keydown', e => {
-    if (e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === '/') { e.preventDefault(); if (body.className === 'walk' && phone()) view('map'); $('to').focus(); } else if (e.code === 'KeyM') C.mode === 'map' ? enterWalk() : view('map'); else if (e.code === 'KeyT') links();
-    else if (e.code === 'Space' && C.auto && !e.target.matches('button')) { e.preventDefault(); play(); } else if (e.key === 'Escape') { if (C.auto) { C.stop(); paint(); } else if (st.sel) { st.sel = null; paint(); } else if (C.mode === 'walk') view('map'); }
+    if (e.target.matches('input:not([type=range])') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '/') { e.preventDefault(); if (C.mode === 'walk' && phone()) view('map'); $('to').focus(); } else if (e.code === 'KeyM') C.mode === 'map' ? enterWalk() : view('map'); else if (e.code === 'KeyT') links(); else if (e.key === '[' || e.key === ']') setPace(+$('pace').value + (e.key === ']' ? 8 : -8));
+    else if (e.code === 'Space' && C.auto && !e.target.matches('button')) { e.preventDefault(); play(); } else if (e.key === 'Escape') { if (arming) arm(false); else if (C.auto) { C.stop(); paint(); } else if (st.sel) { st.sel = null; paint(); } else if (C.mode === 'walk') view('map'); }
   });
 
   // ---- touch joystick ----
