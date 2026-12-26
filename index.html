@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>St. George campus walk</title>
+<meta name="claude:search" content="A 3D walking map of the University of Toronto St. George campus. Search a building by code, name or room, get the shortest, most sheltered or step-free walking route with directions, then fly along it or walk it in third person. Sunlit brick and stone buildings with a bright blue route. Campus map, wayfinding, navigation, ThruLoo for U of T.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12305c">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="map">
+<canvas id="view" tabindex="0" aria-label="3D map of the St. George campus"></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<section id="panel" aria-label="Directions">
+  <h1>St. George <span>campus walk</span></h1>
+  <div class="fields">
+    <label for="from">From</label>
+    <div class="field"><input id="from" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Building, code or room"></div>
+    <label for="to">To</label>
+    <div class="field"><input id="to" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Where to?"></div>
+    <button id="swap" aria-label="Swap start and destination"><svg viewBox="0 0 24 24"><path d="M8 19V5m0 0L4.5 8.5M8 5l3.500 3.500M16 5v14m0 0 3.500-3.500M16 19l-3.500-3.500"/></svg></button>
+  </div>
+  <ul id="list" role="listbox" hidden></ul>
+  <div id="modes" role="group" aria-label="Route type">
+    <button data-m="shortest" aria-pressed="true">Shortest</button><button data-m="covered" aria-pressed="false">More indoors</button><button data-m="stepfree" aria-pressed="false">Fewest steps</button>
+  </div>
+</section>
+
+<section id="card" aria-live="polite" hidden></section>
+
+<nav id="views" aria-label="View">
+  <button id="v-map" aria-pressed="true" title="M">Map</button><button id="v-walk" aria-pressed="false" title="M">Walk</button><button id="v-links" aria-pressed="false" title="T">Indoor links</button>
+</nav>
+<div id="tools">
+  <button id="locate" aria-label="Show my location" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button>
+  <button id="north" aria-label="Turn north up"><svg viewBox="0 0 24 24" id="needle"><path d="M12 3l5 9H7z" class="n"/><path d="M12 21l-5-9h10z" class="s"/></svg></button>
+  <button id="zin" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="zout" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+</div>
+<div id="legend" hidden><p><i class="a"></i>Mapped corridor, passage or covered path</p><p><i class="b"></i>Link between buildings, from OpenStreetMap</p><p><i class="c"></i>Link between buildings, not yet confirmed</p></div>
+<div id="banner" hidden><strong></strong><span></span><i><b></b></i></div>
+<div id="stick" aria-hidden="true"><i></i></div>
+<p id="hint"></p>
+<p id="credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, <a href="https://overturemaps.org">Overture Maps</a>. Independent project, not run by U of T.</p>
+<div id="boot"><p>Loading the campus <span id="pct"></span></p></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

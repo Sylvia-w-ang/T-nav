@@ -1,0 +1,176 @@
+import { buildGraph, findRoute, search, floorHint, dist, KIND } from './router.js';
+import { createScene, shared } from './scene.js';
+import { createLabels } from './labels.js';
+import { createControls, createWorld, pointAt } from './controls.js';
+
+const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
+const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
+const nice = m => (m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(5, Math.round(m / 5) * 5) + ' m');
+
+async function load() {
+  const r = await fetch('data/campus.json'); if (!r.ok) throw Error(r.status);
+  const rd = r.body.getReader(), parts = []; let n = 0;
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; $('pct').textContent = (n / 1e6).toFixed(1) + ' MB'; }
+  return JSON.parse(await new Blob(parts).text());
+}
+load().then(start).catch(e => { console.error(e); fail(/webgl/i.test(e.message) ? 'This map needs WebGL, and this browser has it turned off.' : 'The campus data did not load. Check your connection and reload.'); });
+
+function start(data) {
+  const graph = buildGraph(data), S = createScene($('view'), data), world = createWorld(data, graph), labels = createLabels($('labels'), data, S);
+  const byKey = new Map(data.places.map(p => [p.key, p])), byB = new Map(); for (const p of data.places) if (p.b >= 0 && !byB.has(p.b)) byB.set(p.b, p);
+  const st = { from: null, to: null, mode: 'shortest', route: null, sel: null, nav: false, me: null };
+  S.links.fill(graph.edges, new Set(data.places.map(p => p.h)));
+
+  const C = createControls($('view'), S, world, {
+    wide: w => { shared.uWide.value = w; const k = w < 1 ? 1.1 : w * 2.1; S.pins.forEach(p => p.scale.setScalar(k)); },
+    hover: b => { shared.uHover.value = b < 0 ? -9 : b; $('view').classList.toggle('over', byB.has(b)); },
+    pick: b => { closeList(); const p = byB.get(b); if (!p) { if (st.sel) { st.sel = null; paint(); } return; } st.sel = p; paint(); },
+    auto: (on, arrived) => { const b = $('play'); if (b) b.textContent = on ? 'Pause' : 'Show me'; if (arrived) banner(); },
+  });
+
+  // ---- state → screen ----
+  const label = p => (p.code ? p.code + (p.room ? ' ' + p.room : '') + '  ' : '') + p.n;
+  function setPlace(which, p, quiet) { st[which] = p; $(which).value = p ? label(p) : ''; st.sel = null; if (!quiet) reroute(true); }
+  function reroute(fit) {
+    C.stop(); st.nav = false; $('banner').hidden = true;
+    const { from, to } = st, same = from && to && (from.key === to.key || (from.b >= 0 && from.b === to.b));
+    st.route = from && to && !same ? findRoute(graph, from, to, st.mode) : null; st.same = same;
+    const r = st.route; S.route.set(r?.pts); shared.uFrom.value = from ? from.b : -9; shared.uTo.value = to ? to.b : -9; if (from?.b < 0) shared.uFrom.value = -9; if (to?.b < 0) shared.uTo.value = -9;
+    S.pins.slice(0, 2).forEach((p, i) => { p.visible = !!r; if (r) { const q = i ? r.pts.at(-1) : r.pts[0]; p.position.x = q[0]; p.position.z = -q[1]; } });
+    writeHash(); paint();
+    if (fit) { if (r) { if (C.mode === 'walk') { C.place(r.pts[0][0], r.pts[0][1], faceAlong(r.pts, 0)); st.nav = true; banner(); } else frame(); } else { const p = to || from; if (p) C.look(p.p[0] / 10, p.p[1] / 10); } }
+  }
+  const faceAlong = (pts, d) => { const p = pointAt(pts, d), q = pointAt(pts, d + 8); return Math.atan2(q[0] - p[0], -(q[1] - p[1])); };
+  const phone = () => innerWidth <= 760;
+  function frame() { C.fit(st.route.pts, phone() ? { l: 20, r: 20, t: $('panel').offsetHeight + 80, b: $('card').offsetHeight + 60 } : { l: 385, r: 80, t: 80, b: 60 }); }
+
+  function paint() {
+    const c = $('card'); c.replaceChildren(); c.hidden = false; const short = c.classList.contains('short');
+    const acts = (...b) => { const d = el('div', 'acts'); for (const [t, f, cls, id] of b) { const x = el('button', cls, t); if (id) x.id = id; x.onclick = f; d.append(x); } c.append(d); return d; };
+    if (st.sel) {
+      const p = st.sel; c.append(el('h2', '', p.code || p.n)); c.append(el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ') || 'Building'));
+      acts(['Go here', () => setPlace('to', p), 'go'], ['Start here', () => setPlace('from', p)], ['Close', () => { st.sel = null; paint(); }]);
+    } else if (st.same) c.append(el('p', 'note', 'Start and destination are the same building. Pick another one to get a route.'));
+    else if (st.from && st.to && !st.route) c.append(el('p', 'note', 'No walking route is mapped between these two places.'));
+    else if (st.route) {
+      const r = st.route, b = el('p', 'big'), one = (n, u) => { const s = el('span'); s.append(el('b', '', n), u); return s; }, [len, unit] = nice(r.len).split(' ');
+      b.append(one(r.minutes, 'min'), one(len, unit)); c.append(b);
+      const room = st.to.room ? `Room ${st.to.room} is ${floorHint(st.to.room) || 'inside'}. ` : '';
+      c.append(el('p', 'note', room + (r.legs.at(-1)?.e.kind === KIND.link ? `Ends inside ${st.to.code || st.to.n}.` : st.to.near ? `Ends at the path closest to ${st.to.code || st.to.n}; its doors are not mapped.` : `Ends at a mapped door of ${st.to.code || st.to.n}.`)));
+      if (r.mode === 'covered') c.append(el('p', 'note', r.covered > 5 ? `About ${nice(r.covered)} of it is indoors or under cover.` : 'No indoor or covered stretch helps on this trip.'));
+      if (r.mode === 'stepfree') c.append(el('p', r.steps ? 'note warn' : 'note', r.steps ? `No route without steps is mapped here. This one has ${r.steps === 1 ? 'one flight' : r.steps + ' flights'}.` : 'No mapped steps. ' + ['Ramps, kerbs and door types are not checked.', 'The door is mapped as wheelchair accessible. Slopes and kerbs are not checked.', 'The only mapped door is marked not wheelchair accessible.'][r.door]));
+      else if (r.steps) c.append(el('p', 'note', r.steps === 1 ? 'Has one flight of steps.' : `Has ${r.steps} flights of steps.`));
+      if (r.unconfirmed) c.append(el('p', 'note warn', 'Part of the indoor way is assumed, not confirmed. Doors may be locked.'));
+      acts([C.auto ? 'Pause' : 'Show me', play, 'go', 'play'], ['Walk it', walkIt], ['Copy link', copy], ['Clear', () => { st.from = st.to = null; $('from').value = $('to').value = ''; reroute(); }]);
+      const more = el('button', '', short ? 'Steps' : 'Hide steps'); more.id = 'more'; more.onclick = () => { c.classList.toggle('short'); more.textContent = c.classList.contains('short') ? 'Steps' : 'Hide steps'; sizes(); }; c.querySelector('.acts').append(more);
+      const ol = el('ol'); for (const d of r.directions) { const li = el('li', d.inside ? 'in' : ''), k = el('button', '', d.text); k.append(el('span', '', nice(d.len))); k.onclick = () => { const p = pointAt(r.pts, d.at); if (C.mode === 'walk') C.place(p[0], p[1], faceAlong(r.pts, d.at)); else C.look(p[0], p[1], 220); }; li.append(k); ol.append(li); } c.append(ol);
+    } else if (st.from || st.to) { const p = st.to || st.from; c.append(el('h2', '', p.code || p.n), el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ')), el('p', 'note', st.to ? 'Pick a starting point to get a route.' : 'Pick a destination to get a route.')); }
+    else c.hidden = true;
+    sizes();
+  }
+  function sizes() { const s = document.documentElement.style; s.setProperty('--panel-h', $('panel').offsetHeight + 'px'); s.setProperty('--card-h', ($('card').hidden ? 0 : $('card').offsetHeight) + 'px'); }
+
+  // ---- views ----
+  function view(m) {
+    C.setMode(m); body.className = m; shared.uCut.value = m === 'walk' ? 1 : 0; $('v-map').setAttribute('aria-pressed', m === 'map'); $('v-walk').setAttribute('aria-pressed', m === 'walk');
+    if (m === 'map') { $('banner').hidden = true; st.nav = false; if (st.route) frame(); } shared.uHover.value = -9;
+    $('hint').textContent = m === 'map' ? 'Drag to move, scroll to zoom, right-drag to turn. Click a building.' : 'W A S D to walk, Shift to run, drag to look.'; sizes();
+  }
+  function enterWalk() {
+    if (C.mode === 'walk') return;
+    if (st.route) return walkIt();
+    let best = 1e9, at = [0, 0], x = C.goal.x, y = -C.goal.z; for (const e of graph.edges) if (e.kind < 2) for (const p of e.pts) { const d = dist(p, [x, y]); if (d < best && !world.solid(...p)) { best = d; at = p; } }
+    C.place(at[0], at[1], Math.PI); view('walk');
+  }
+  function walkIt() { const p = st.route.pts; C.stop(); C.place(p[0][0], p[0][1], faceAlong(p, 0)); view('walk'); st.nav = true; banner(); if (phone()) $('card').classList.add('short'); paint(); $('view').focus(); }
+  function play() {
+    if (C.auto) { C.auto.paused = !C.auto.paused; $('play').textContent = C.auto.paused ? 'Resume' : 'Pause'; return; }
+    const r = st.route; if (phone()) $('card').classList.add('short'); view('walk'); st.nav = true; C.play(r.pts, r.len, Math.min(45, Math.max(14, r.len / 30))); C.walk.d = 30; C.walk.pitch = 0.55; paint(); banner();
+  }
+  let last = -1;
+  function banner() {
+    const r = st.route; if (!st.nav || !r) return; const p = [C.walk.x, -C.walk.z]; let best = 1e9, at = 0, s = 0;
+    if (C.auto) at = C.auto.at; else { for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], l = dist(a, b) || 1e-6, t = Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l / l)), d = Math.hypot(p[0] - a[0] - (b[0] - a[0]) * t, p[1] - a[1] - (b[1] - a[1]) * t); if (d < best) { best = d; at = s + l * t; } s += l; } }
+    const left = r.len - at, k = r.directions.findLastIndex(d => d.at <= at + 6), cur = r.directions[Math.max(k, 0)], next = r.directions[k + 1], [a, b] = $('banner').children;
+    $('banner').hidden = false; $('banner').querySelector('b').style.width = at / r.len * 100 + '%';
+    a.textContent = left < 8 ? `You're at ${st.to.code || st.to.n}` : best < 1e9 && best > 30 ? 'Head back to the blue line' : cur.text;
+    b.textContent = left < 8 ? (st.to.room ? `Room ${st.to.room}: ${floorHint(st.to.room) || 'inside'}` : 'End of the route') : next ? `In ${nice(next.at - at)}: ${next.text[0].toLowerCase() + next.text.slice(1)}` : `${nice(left)} to go`;
+  }
+  async function copy(e) { const b = e.currentTarget, url = location.href; try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed'; } setTimeout(() => (b.textContent = 'Copy link'), 1600); }
+
+  // ---- links: #BA-to-SS-room-2117-covered ----
+  let mine = '';
+  const ref = p => p.key + (p.room ? '-room-' + p.room : '');
+  function writeHash() { mine = st.from && st.to ? `${ref(st.from)}-to-${ref(st.to)}${st.mode === 'shortest' ? '' : '-' + st.mode}` : st.to || st.from ? ref(st.to || st.from) : ''; if (decodeURIComponent(location.hash.slice(1)) !== mine) { try { history.replaceState(null, '', mine ? '#' + mine : location.pathname + location.search); } catch { location.hash = mine; } } }
+  function readHash() {
+    const h = decodeURIComponent(location.hash.slice(1)); if (h && h === mine) return true;
+    const m = h.match(/^(.*?)(?:-(covered|stepfree))?$/), get = s => { const [, k, room] = s.match(/^(.*?)(?:-room-(\w+))?$/), p = byKey.get(k) || byKey.get(k.toUpperCase()); return p && (room ? { ...p, room: room.toUpperCase() } : p); };
+    const [a, b] = m[1].split('-to-').map(get); if (!a) return false;
+    setMode(m[2] || 'shortest', true); if (b) { setPlace('from', a, true); setPlace('to', b); } else { setPlace('from', null, true); setPlace('to', a); } return true;
+  }
+  function setMode(m, quiet) { st.mode = m; for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.m === m); if (!quiet) reroute(true); }
+
+  // ---- search fields ----
+  let field = null, hits = [], cur = 0;
+  const popular = ['RL', 'BA', 'SS', 'MS', 'UC', 'GB', 'KS'].map(k => byKey.get(k)).filter(Boolean);
+  function openList(which) {
+    field = which; const q = $(which).value, typed = q && !(st[which] && q === label(st[which])); hits = typed ? search(data.places, q) : popular; cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
+    l.style.top = $(which).getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top + 'px'; $(which).setAttribute('aria-expanded', 'true');
+    if (!hits.length) l.append(el('li', 'none', `Nothing matches "${q}". Try a code like BA, or a name.`));
+    hits.forEach((p, i) => { const li = el('li'); li.id = 'opt' + i; li.setAttribute('role', 'option'); li.append(el('b', '', p.code || (p.ttc ? 'TTC' : ''))); const d = el('div', '', p.n); d.append(el('small', '', p.room ? `Room ${p.room}, ${floorHint(p.room) || p.a}` : p.a)); li.append(d); li.onpointerdown = e => { e.preventDefault(); choose(i); }; l.append(li); }); mark();
+  }
+  function mark() { [...$('list').children].forEach((li, i) => li.setAttribute('aria-selected', i === cur && !!hits.length)); if (hits.length) { $(field).setAttribute('aria-activedescendant', 'opt' + cur); $('list').children[cur].scrollIntoView({ block: 'nearest' }); } }
+  function closeList() { if (!field) return; $('list').hidden = true; $(field).setAttribute('aria-expanded', 'false'); $(field).removeAttribute('aria-activedescendant'); field = null; }
+  function choose(i) { const w = field, p = hits[i]; if (!p) return; closeList(); setPlace(w, p); if (w === 'to' && !st.from) $('from').focus(); else if (w === 'from' && !st.to) $('to').focus(); else $(w).blur(); }
+  for (const w of ['from', 'to']) {
+    const i = $(w); i.onfocus = () => { i.select(); openList(w); }; i.onclick = () => { if (field !== w) openList(w); }; i.oninput = () => openList(w);
+    i.onblur = () => { closeList(); if (!i.value.trim() && st[w]) setPlace(w, null); else i.value = st[w] ? label(st[w]) : ''; };
+    i.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (field !== w) return openList(w); cur = (cur + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % (hits.length || 1); mark(); } else if (e.key === 'Enter' && field) { e.preventDefault(); choose(cur); } else if (e.key === 'Escape') { e.stopPropagation(); i.blur(); } };
+  }
+  $('swap').onclick = () => { const { from, to } = st; setPlace('from', to, true); setPlace('to', from, true); reroute(true); };
+  for (const b of $('modes').children) b.onclick = () => setMode(b.dataset.m);
+  $('v-map').onclick = () => view('map'); $('v-walk').onclick = enterWalk;
+  const links = () => { const on = !S.links.group.visible; S.links.group.visible = on; $('v-links').setAttribute('aria-pressed', on); $('legend').hidden = !on; }; $('v-links').onclick = links;
+  $('zin').onclick = () => (C.goal.d = Math.max(60, C.goal.d / 1.5)); $('zout').onclick = () => (C.goal.d = Math.min(3000, C.goal.d * 1.5));
+  $('north').onclick = () => { C.goal.yaw = Math.round(C.goal.yaw / (2 * Math.PI)) * 2 * Math.PI; };
+  addEventListener('keydown', e => {
+    if (e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '/') { e.preventDefault(); if (body.className === 'walk' && phone()) view('map'); $('to').focus(); } else if (e.code === 'KeyM') C.mode === 'map' ? enterWalk() : view('map'); else if (e.code === 'KeyT') links();
+    else if (e.code === 'Space' && C.auto && !e.target.matches('button')) { e.preventDefault(); play(); } else if (e.key === 'Escape') { if (C.auto) { C.stop(); paint(); } else if (st.sel) { st.sel = null; paint(); } else if (C.mode === 'walk') view('map'); }
+  });
+
+  // ---- touch joystick ----
+  const sk = $('stick'), nub = sk.firstElementChild; let sid = null; const move = e => { const r = sk.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / 45, y = (e.clientY - r.top - r.height / 2) / 45; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } C.stick.x = x; C.stick.y = -y; C.stick.run = l > 1.25; nub.style.transform = `translate(${x * 34}px,${y * 34}px)`; };
+  sk.onpointerdown = e => { sid = e.pointerId; sk.setPointerCapture(sid); move(e); }; sk.onpointermove = e => { if (e.pointerId === sid) move(e); }; sk.onpointerup = sk.onpointercancel = () => { sid = null; C.stick.x = C.stick.y = 0; nub.style.transform = ''; };
+
+  // ---- live location, only where the page is allowed to ask ----
+  const pol = document.permissionsPolicy || document.featurePolicy, embedded = window.top !== window;
+  if (navigator.geolocation && isSecureContext && (pol ? pol.allowsFeature('geolocation') : !embedded)) {
+    $('locate').hidden = false; let watch = null;
+    $('locate').onclick = () => {
+      if (watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; S.pins[2].visible = false; note('Location off'); return; } let first = true;
+      watch = navigator.geolocation.watchPosition(g => {
+        const x = (g.coords.longitude - data.origin[0]) * data.kx, y = (g.coords.latitude - data.origin[1]) * data.ky; if (Math.abs(x) > 900 || Math.abs(y) > 950) { note("You're outside the area this map covers."); return; }
+        C.stop(); C.place(x, y, first ? C.walk.face : undefined); S.pins[2].visible = true; S.pins[2].position.set(x, 0.4, -y); if (first) { first = false; if (C.mode === 'map') C.look(x, y, 260); } banner();
+      }, () => { note('Your location is not available. Check the browser permission.'); watch = null; }, { enableHighAccuracy: true });
+    };
+  }
+  function note(t) { $('banner').hidden = false; $('banner').children[0].textContent = t; $('banner').children[1].textContent = ''; setTimeout(() => { if (!st.nav) $('banner').hidden = true; }, 4000); }
+
+  // ---- frame loop ----
+  let W = 0, H = 0, t0 = performance.now(), slow = 0, ratio = Math.min(devicePixelRatio, 2); const still = matchMedia('(prefers-reduced-motion: reduce)');
+  function resize() { const w = innerWidth, h = innerHeight; if (!w || !h) return; W = w; H = h; S.renderer.setPixelRatio(ratio); S.renderer.setSize(W, H, false); S.camera.aspect = W / H; S.camera.updateProjectionMatrix(); C.resize(W, H); sizes(); }
+  addEventListener('resize', () => { resize(); if (st.route && C.mode === 'map') frame(); }); resize();
+  function tick(now) {
+    const dt = Math.min((now - t0) / 1000, 0.1); t0 = now; C.step(dt); shared.uMe.value.set(C.walk.x, 1.5, C.walk.z); if (!still.matches) shared.uTime.value = now / 1000 % 1000;
+    if (st.nav && now - last > 120) { last = now; banner(); }
+    S.camera.updateMatrixWorld(); labels(W, H, { from: st.from, to: st.to, walking: C.mode === 'walk', focus: C.walk }); $('needle').style.rotate = C.map.yaw + 'rad';
+    S.renderer.render(S.scene, S.camera);
+    slow = dt > 0.045 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); slow = 0; resize(); } // keep weak phones smooth
+    requestAnimationFrame(tick);
+  }
+  if (phone()) $('card').classList.add('short');
+  view('map'); if (!readHash()) { setPlace('from', byKey.get('BA'), true); setPlace('to', byKey.get('RL')); } Object.assign(C.map, C.goal);
+  addEventListener('hashchange', readHash); requestAnimationFrame(tick); $('boot').classList.add('off'); document.fonts?.ready.then(sizes);
+  window.campus = { C, S, st, view, play }; // handy in the console, and used by the browser check
+}

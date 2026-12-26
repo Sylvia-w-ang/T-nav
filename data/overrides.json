@@ -1,0 +1,34 @@
+{
+  "comment": "Hand corrections to the 2017 Cobalt building list, plus indoor links. Edit, then re-run scripts/bake.py.",
+  "skip": ["VI", "MF", "PL", "BI", "OG", "SG", "HU", "ZC", "SU", "CD", "SA", "CA"],
+  "names": {
+    "CB": "Schwartz Reisman Innovation Campus", "CE": "Myhal Centre for Engineering Innovation",
+    "PG": "Physical Geography Building", "SM": "Gerstein Science Information Centre", "CM": "Student Commons",
+    "RL": "Robarts Library", "RB": "Thomas Fisher Rare Book Library", "DC": "Donnelly Centre",
+    "FI": "Fields Institute", "SO": "Louis B. Stewart Observatory", "WA": "123 St. George Street",
+    "IR": "Centre for Industrial Relations", "LG": "655 Spadina Avenue", "OI": "OISE",
+    "XG": "Daniels Architecture Commons", "FA": "720 Spadina Avenue", "OA": "263 McCaul Street",
+    "MU": "Munk School of Global Affairs", "MK": "Munk School at the Observatory", "LW": "Jackman Law Building",
+    "CX": "Communications House", "AB": "Astronomy & Astrophysics Building", "WE": "Wetmore Hall (New College)",
+    "WI": "Wilson Hall (New College)", "NR": "New College 45 Willcocks", "ED": "Dundas-Edward Centre", "M2": "MaRS Phase 2"
+  },
+  "recode": {"CE": "MY", "CB": ""},
+  "aliases": {
+    "RL": ["fort book", "john p robarts"], "CE": ["CE", "myhal"], "BA": ["computer science"], "SM": ["gerstein library"],
+    "SS": ["sid smith"], "CB": ["SRIC", "best institute"], "UC": ["laidlaw library"], "CH": ["con hall"],
+    "GO": ["goldring gym", "kinesiology"], "WS": ["athletic centre", "AC"], "MS": ["medicine"], "RT": ["rotman commerce"],
+    "HH": ["hart house gym"], "KS": ["bookstore", "health and wellness"], "EX": ["exam centre", "255 mccaul"], "BR": ["coop"]
+  },
+  "colours": {"UC": "#c4a571", "RL": "#b5aea2", "CH": "#d3bf98", "KX": "#b9a888", "SM": "#c2ab84", "SS": "#c3bbac", "MS": "#c5bcab", "TC": "#c9b48c"},
+  "links": [
+    {"a": "VC", "b": "NF", "kind": "tunnel", "source": "osm"},
+    {"a": "SF", "b": "PT", "kind": "bridge", "source": "osm"},
+    {"a": "MB", "b": "RS", "kind": "bridge", "source": "osm"},
+    {"a": "RL", "b": "RB", "kind": "inside", "source": "unconfirmed"},
+    {"a": "RL", "b": "BL", "kind": "inside", "source": "unconfirmed"},
+    {"a": "SF", "b": "GB", "kind": "inside", "source": "unconfirmed"},
+    {"a": "WB", "b": "PT", "kind": "inside", "source": "unconfirmed"},
+    {"a": "MS", "b": "DC", "kind": "inside", "source": "unconfirmed"},
+    {"a": "SI", "b": "CH", "kind": "inside", "source": "unconfirmed"}
+  ]
+}
