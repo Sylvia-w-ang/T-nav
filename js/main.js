@@ -1,8 +1,8 @@
-import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=f495d605';
-import { createScene, shared } from './scene.js?v=f495d605';
-import { KINDS, createSpots, createMarkers } from './nearby.js?v=f495d605';
-import { createLabels } from './labels.js?v=f495d605';
-import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=f495d605';
+import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=e91dc302';
+import { createScene, shared } from './scene.js?v=e91dc302';
+import { KINDS, createSpots, createMarkers } from './nearby.js?v=e91dc302';
+import { createLabels } from './labels.js?v=e91dc302';
+import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=e91dc302';
 
 const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
@@ -61,10 +61,11 @@ function start(data, cfg, link) {
   const spots = createSpots(data, graph, byB), marks = createMarkers($('marks'), S, p => { st.sel = p; paint(); });
   S.links.fill(graph.edges, new Set(data.places.map(p => p.h)));
 
+  let shut = false; // this touch closed the directions panel, so it should not also pick a building
   const C = createControls($('view'), S, world, {
     wide: w => { shared.uWide.value = w; const k = w < 1 ? 1.1 : w * 2.1; S.pins.forEach(p => p.scale.setScalar(k)); },
     hover: b => { shared.uHover.value = b < 0 ? -9 : b; $('view').classList.toggle('over', byB.has(b)); },
-    pick: (b, at) => { closeList(); if (arming) { if (at) dropAt(at); return; } const p = byB.get(b); if (!p) { if (st.sel) { st.sel = null; paint(); } return; } st.sel = p; paint(); },
+    pick: (b, at) => { closeList(); if (shut && !arming) return; if (arming) { if (at) dropAt(at); return; } const p = byB.get(b); if (!p) { if (st.sel) { st.sel = null; paint(); } return; } st.sel = p; paint(); },
     drop: at => dropAt(at, C.walk.yaw + Math.PI),
     auto: (on, arrived) => { const b = $('play'); if (b) b.textContent = on ? 'Pause' : 'Show me'; if (arrived) banner(); },
   }, { view: cfg.view, signal });
@@ -76,6 +77,7 @@ function start(data, cfg, link) {
   function reroute(fit) {
     for (const q of rows) spots.ready(q.p);
     C.stop(); st.nav = st.resume = false; st.prog = 0; $('banner').hidden = true;
+    if (phone()) $('card').classList.add('short');
     const { from, to } = st, t = from && to ? findTrip(graph, [from, ...stops()], st.mode) : null; st.route = t?.pts ? t : null; st.same = !!t?.same; st.broken = t?.broken || null;
     const mid = stops().slice(0, -1); shared.uVia.value = Array.from({ length: 8 }, (_, i) => (mid[i]?.b >= 0 ? mid[i].b : -9));
     const r = st.route; S.route.set(r?.pts); shared.uFrom.value = from ? from.b : -9; shared.uTo.value = to ? to.b : -9; if (from?.b < 0) shared.uFrom.value = -9; if (to?.b < 0) shared.uTo.value = -9;
@@ -86,12 +88,25 @@ function start(data, cfg, link) {
     if (fit) { if (r) { if (C.mode === 'walk') { C.place(r.pts[0][0], r.pts[0][1], faceAlong(r.pts, 0)); st.nav = true; banner(); } else frame(); } else { const p = to || from; if (p) C.look(p.p[0] / 10, p.p[1] / 10); } }
   }
   const faceAlong = (pts, d) => { const p = pointAt(pts, d), q = pointAt(pts, d + 8); return Math.atan2(q[0] - p[0], -(q[1] - p[1])); };
-  const phone = () => innerWidth <= 760;
-  const pads = () => (phone() ? { l: 20, r: 20, t: $('panel').offsetHeight + $('bar').offsetHeight + 30, b: $('card').offsetHeight + 60 } : { l: 385, r: 80, t: 80, b: 60 });
+  const phone = () => innerWidth <= 760 || innerHeight <= 480, page = document.documentElement; // the same test as in style.css
+  /** On a phone the directions panel is a one-line bar until it is opened. */
+  function unfold(on, quiet) {
+    if (page.classList.contains('open') === on) return; page.classList.toggle('open', on); $('fold').setAttribute('aria-expanded', on); if (!on) { closeList(); document.activeElement?.closest?.('#panel') && document.activeElement.blur(); }
+    sizes(); if (!quiet && phone() && st.route && C.mode === 'map') frame();
+  }
+  const type = n => { if (phone()) unfold(true, true); rows[n].el.focus(); };
+  /** Tuck the card away to its main facts and buttons, or show all of it. */
+  function tuck(on) { const c = $('card'), m = $('more'); c.classList.toggle('short', on); if (m) { m.textContent = m.dataset[on ? 'show' : 'hide']; m.setAttribute('aria-expanded', !on); } if (on) c.scrollTop = 0; sizes(); }
+  function summary() {
+    const name = p => p.code || p.n, { from } = st, to = stops(), [b, s] = $('fold').querySelectorAll('b,small');
+    b.textContent = !from && !to.length ? 'Where to?' : [from ? name(from) : 'Choose start', ...(to.length ? to.map(name) : ['where to?'])].join(' → '); s.textContent = `${cfg.name}, ${$('modes').querySelector('[aria-pressed=true]').textContent.toLowerCase()} route`;
+  }
+  const pads = () => (phone() ? (innerWidth > innerHeight ? { l: $('card').hidden ? 20 : 360, r: 50, t: 50, b: 20 } : { l: 10, r: 40, t: (page.classList.contains('open') ? $('panel') : $('bar')).getBoundingClientRect().bottom, b: $('card').offsetHeight + 20 }) : { l: 385, r: 80, t: 80, b: 60 });
   function frame() { C.fit(st.route.pts, pads()); }
 
   function paint() {
-    const c = $('card'); c.replaceChildren(); c.hidden = false; c.classList.toggle('finding', !!st.find && !st.sel); const short = c.classList.contains('short');
+    const c = $('card'); c.replaceChildren(); c.hidden = false; c.classList.toggle('finding', !!st.find && !st.sel); c.classList.toggle('trip', !!st.route && !st.sel && !st.find); summary();
+    const more = (show, hide) => { const m = el('button', '', c.classList.contains('short') ? show : hide); m.id = 'more'; Object.assign(m.dataset, { show, hide }); m.setAttribute('aria-expanded', !c.classList.contains('short')); m.onclick = () => tuck(!c.classList.contains('short')); c.prepend(m); };
     const acts = (...b) => { const d = el('div', 'acts'); for (const [t, f, cls, id] of b) { const x = el('button', cls, t); if (id) x.id = id; x.onclick = f; d.append(x); } c.append(d); return d; };
     if (st.sel?.spot) {
       const p = st.sel, back = () => { st.sel = null; paint(); }; c.append(el('h2', p.n.length > 16 ? 'long' : '', p.n), el('p', 'sub', p.a)); for (const f of p.facts) c.append(el('p', 'note', f));
@@ -102,7 +117,7 @@ function start(data, cfg, link) {
     } else if (st.find) {
       const f = st.find, k = KINDS[f.kind], top = f.hits.slice(0, f.show); c.append(el('h2', 'long', `Nearest ${k.many}`), el('p', 'sub', f.hits.length ? `${f.hits.length} on this campus and nearby, closest first. On foot from ${f.from}.` : 'None can be reached on foot from here.'));
       const l = el('ul', 'near'); for (const h of top) { const li = el('li'), b = el('button'), d = el('div', '', h.p.n); d.append(el('small', '', h.p.a)); b.append(d, el('span', '', h.len ? `${h.minutes} min` : 'Here')); b.onclick = () => { st.sel = h.p; C.look(h.p.p[0] / 10, h.p.p[1] / 10, 260); paint(); }; li.append(b); l.append(li); } c.append(l);
-      acts(...(f.hits.length > f.show ? [['Show more', () => { const y = c.scrollTop; f.show += 20; paint(); c.scrollTop = y; }]] : []), ['Close', () => find(null)]);
+      acts(...(f.hits.length > f.show ? [['Show more', () => { const y = c.scrollTop; f.show += 20; paint(); c.scrollTop = y; }]] : []), ['Close', () => find(null)]); more('Show list', 'Hide list');
     } else if (st.same && st.to.spot) c.append(el('p', 'note', `${st.to.n} is in the building you start from: ${st.to.a}.`));
     else if (st.same) c.append(el('p', 'note', 'Start and destination are the same building. Pick another one to get a route.'));
     else if (st.broken) c.append(el('p', 'note', `No walking route is mapped between ${st.broken.map(p => p.code || p.n).join(' and ')}.`));
@@ -116,9 +131,9 @@ function start(data, cfg, link) {
       else if (r.steps) c.append(el('p', 'note', r.steps === 1 ? 'Has one flight of steps.' : `Has ${r.steps} flights of steps.`));
       if (r.unconfirmed) c.append(el('p', 'note warn', 'Part of the indoor way is assumed, not confirmed. Doors may be locked.'));
       acts([C.auto ? 'Pause' : 'Show me', play, 'go', 'play'], ['Walk it', walkIt], ['Copy link', copy], ['Clear', () => { rows.splice(0, rows.length, { p: null }, { p: null }); st.find = null; drawRows(); reroute(); }]);
-      const more = el('button', '', short ? 'Steps' : 'Hide steps'); more.id = 'more'; more.onclick = () => { c.classList.toggle('short'); more.textContent = c.classList.contains('short') ? 'Steps' : 'Hide steps'; sizes(); }; c.querySelector('.acts').append(more);
+      more('Details', 'Less');
       const ol = el('ol'); for (const d of r.directions) { const li = el('li', d.arrive ? 'stop' : d.inside ? 'in' : ''), k = el('button', '', d.arrive ? `${d.arrive}. ${d.text}` : d.text); k.append(el('span', '', d.arrive ? (d.minutes ? d.minutes + ' min' : 'No walk') : nice(d.len))); k.onclick = () => { const p = pointAt(r.pts, d.at); if (C.mode === 'walk') C.place(p[0], p[1], faceAlong(r.pts, d.at)); else C.look(p[0], p[1], 220); }; li.append(k); ol.append(li); } c.append(ol);
-    } else if (st.from || st.to) { const p = st.to || st.from; c.append(el('h2', '', p.code || p.n), el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ')), el('p', 'note', st.to ? 'Pick a starting point to get a route.' : 'Pick a destination to get a route.')); }
+    } else if (st.from || st.to) { const p = st.to || st.from; c.append(el('h2', '', p.code || p.n), el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ')), el('p', 'note', st.to ? 'Pick a starting point to get a route.' : 'Pick a destination to get a route.')); acts([st.to ? 'Choose start' : 'Choose destination', () => type(st.to ? 0 : rows.length - 1), 'go']).classList.add('ph'); }
     else c.hidden = true;
     for (const b of $('near').children) b.setAttribute('aria-pressed', st.find?.kind === b.dataset.k);
     const trip = stops().filter(p => p.spot), near = st.find ? st.find.hits.filter(h => !trip.includes(h.p) && h.p !== st.sel) : []; if (rows[0].p?.spot) trip.unshift(rows[0].p); if (st.sel?.spot && !trip.includes(st.sel)) trip.unshift(st.sel);
@@ -130,7 +145,7 @@ function start(data, cfg, link) {
   // ---- find the nearest ----
   const standing = () => pointPlace(graph, [C.walk.x, -C.walk.z], { key: 'stand', n: 'Where the walker is', a: 'On the map' });
   function find(kind) {
-    st.sel = null; if (!kind || st.find?.kind === kind) { st.find = null; paint(); return; } closeList();
+    st.sel = null; if (!kind || st.find?.kind === kind) { st.find = null; $('card').classList.toggle('short', phone()); paint(); return; } closeList();
     // Measure from the walker while walking, else the chosen start, else this device, else the walker if they were put somewhere, else the middle of the view.
     const walking = C.mode === 'walk', at = walking ? standing() : st.from || st.here || (st.placed ? standing() : pointPlace(graph, [C.goal.x, -C.goal.z], { key: 'middle', n: 'the middle of the map', a: '' }));
     const hits = nearest(graph, at, spots.list.filter(p => p.kind === kind).map(spots.ready), st.mode); 
@@ -142,7 +157,7 @@ function start(data, cfg, link) {
   function goTo(p, way) {
     const at = st.find?.at, walking = C.mode === 'walk', ahead = way ? (st.nav ? st.route.stops.filter(s => s.at > st.prog + 8).map(s => s.p) : stops()) : [];
     const from = walking ? standing() : st.from || (at && at.key !== 'middle' ? at : null); if (ahead.length > MOST - 2) { note(`A trip can have up to ${MOST - 1} destinations.`); return; }
-    st.find = null; rows.splice(0, rows.length, { p: from }, { p }, ...ahead.map(p => ({ p }))); drawRows(); st.sel = null; if (phone()) $('card').classList.add('short'); reroute(true); if (!from) rows[0].el.focus();
+    st.find = null; rows.splice(0, rows.length, { p: from }, { p }, ...ahead.map(p => ({ p }))); drawRows(); st.sel = null; if (phone()) $('card').classList.add('short'); reroute(true); if (!from) type(0);
   }
   $('near').replaceChildren(...Object.entries(KINDS).map(([k, v]) => { const b = el('button'); b.dataset.k = k; b.setAttribute('aria-pressed', false); b.setAttribute('aria-label', `Nearest ${v.many}`); b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${v.icon}"/></svg>`; b.append(v.one); b.onclick = () => find(k); return b; }));
 
@@ -225,7 +240,7 @@ function start(data, cfg, link) {
     const all = m[1].split('-to-').slice(0, MOST), found = all.map(get), alone = all.length === 1, to = (alone ? found : found.slice(1)).filter(Boolean); if (!to.length) return false;
     setMode(m[2] || 'shortest', true); rows.splice(0, rows.length, { p: alone ? null : found[0] || null }, ...to.map(p => ({ p }))); drawRows(); reroute(true); return true;
   }
-  function setMode(m, quiet) { st.mode = m; for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.m === m); if (quiet) return; const k = st.find?.kind; reroute(!k); if (k) { st.find = null; find(k); } }
+  function setMode(m, quiet) { st.mode = m; for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.m === m); summary(); if (quiet) return; const k = st.find?.kind; reroute(!k); if (k) { st.find = null; find(k); } }
 
   // ---- search fields ----
   let field = null, hits = [], cur = 0;
@@ -235,11 +250,14 @@ function start(data, cfg, link) {
     field = n; const i = rows[n].el, q = i.value, typed = q && !(rows[n].p && q === label(rows[n].p)); hits = typed ? search(everything, q) : [st.here, ...popular].filter(Boolean); cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
     l.style.top = i.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top + 'px'; i.setAttribute('aria-expanded', 'true');
     if (!hits.length) l.append(el('li', 'none', `Nothing matches "${q}". Try a code like BA, or a name.`));
-    hits.forEach((p, i) => { const li = el('li'); li.id = 'opt' + i; li.setAttribute('role', 'option'); li.append(el('b', '', p.code || (p.ttc ? 'TTC' : p.key === 'here' ? 'You' : p.spot && !p.n.startsWith(KINDS[p.kind].one) ? KINDS[p.kind].one : ''))); const d = el('div', '', p.n); d.append(el('small', '', p.room ? `Room ${p.room}, ${floorHint(p.room) || p.a}` : p.a)); li.append(d); li.onpointerdown = e => { e.preventDefault(); choose(i); }; l.append(li); }); mark();
+    hits.forEach((p, i) => { const li = el('li'); li.id = 'opt' + i; li.setAttribute('role', 'option'); li.append(el('b', '', p.code || (p.ttc ? 'TTC' : p.key === 'here' ? 'You' : p.spot && !p.n.startsWith(KINDS[p.kind].one) ? KINDS[p.kind].one : ''))); const d = el('div', '', p.n); d.append(el('small', '', p.room ? `Room ${p.room}, ${floorHint(p.room) || p.a}` : p.a)); li.append(d); li.onmousedown = e => e.preventDefault(); li.onclick = () => choose(i); /* on click, so a finger can scroll the list */ l.append(li); }); mark(); room();
   }
   function mark() { [...$('list').children].forEach((li, i) => li.setAttribute('aria-selected', i === cur && !!hits.length)); if (hits.length) { rows[field].el.setAttribute('aria-activedescendant', 'opt' + cur); $('list').children[cur].scrollIntoView({ block: 'nearest' }); } }
+  /** Keep the list above an on-screen keyboard. */
+  const room = () => { if (field === null) return; const v = window.visualViewport; $('list').style.maxHeight = phone() && v ? Math.max(110, v.offsetTop + v.height - rows[field].el.getBoundingClientRect().bottom - 14) + 'px' : ''; };
+  window.visualViewport?.addEventListener('resize', room, { signal });
   function closeList() { if (field === null) return; const i = rows[field]?.el; $('list').hidden = true; i?.setAttribute('aria-expanded', 'false'); i?.removeAttribute('aria-activedescendant'); field = null; }
-  function choose(i) { const w = field, p = hits[i]; if (!p) return; closeList(); setPlace(w, p); const gap = rows.findIndex(r => !r.p); if (gap >= 0) rows[gap].el.focus(); else rows[w].el.blur(); }
+  function choose(i) { const w = field, p = hits[i]; if (!p) return; closeList(); setPlace(w, p); const gap = rows.findIndex(r => !r.p); if (gap >= 0) rows[gap].el.focus(); else { rows[w].el.blur(); if (st.route) unfold(false); } }
 
   // ---- the list of places: add, remove, drag to reorder ----
   const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', d); s.append(p); return s; };
@@ -276,18 +294,23 @@ function start(data, cfg, link) {
   /** Add a destination at the end, or fill the first empty one. Without a place, leave it ready for typing. */
   function addStop(p) {
     let n = rows.findIndex((r, i) => i && !r.p); if (n < 0) { if (rows.length >= MOST) { note(`A trip can have up to ${MOST - 1} destinations.`); return; } n = rows.push({ p: null }) - 1; drawRows(); }
-    if (p) setPlace(n, p); else rows[n].el.focus();
+    if (p) setPlace(n, p); else type(n);
   }
   $('add').onclick = () => addStop(); drawRows();
   $('swap').onclick = () => { rows.reverse(); drawRows(); reroute(true); };
   for (const b of $('modes').children) b.onclick = () => setMode(b.dataset.m);
   $('v-map').onclick = () => view('map'); $('v-walk').onclick = enterWalk;
+  $('fold').onclick = () => { if (!st.from && !st.to) type(rows.length - 1); else unfold(true); }; $('done').onclick = () => unfold(false);
+  $('view').addEventListener('pointerdown', () => { shut = page.classList.contains('open'); unfold(false, true); }); unfold(false, true);
+  { let y = null; const c = $('card'); // swipe the card up for more, down for less
+    c.ontouchstart = e => { y = e.touches.length === 1 && c.scrollTop <= 0 ? e.touches[0].clientY : null; };
+    c.ontouchend = e => { if (y === null || !$('more') || !phone()) return; const d = e.changedTouches[0].clientY - y, short = c.classList.contains('short'); if (short ? d < -30 : d > 50 && c.scrollTop <= 0) tuck(!short); y = null; }; }
   const links = () => { const on = !S.links.group.visible; S.links.group.visible = on; $('v-links').setAttribute('aria-pressed', on); $('legend').hidden = !on; }; $('v-links').onclick = links;
   $('zin').onclick = () => (C.goal.d = Math.max(60, C.goal.d / 1.5)); $('zout').onclick = () => (C.goal.d = Math.min(3000, C.goal.d * 1.5));
   $('north').onclick = () => { C.goal.yaw = Math.round(C.goal.yaw / (2 * Math.PI)) * 2 * Math.PI; };
   addEventListener('keydown', e => {
     if (e.target.matches('input:not([type=range])') || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.key === '/') { e.preventDefault(); if (C.mode === 'walk' && phone()) view('map'); $('to').focus(); } else if (e.code === 'KeyM') C.mode === 'map' ? enterWalk() : view('map'); else if (e.code === 'KeyT') links(); else if (e.key === '[' || e.key === ']') setPace(+$('pace').value + (e.key === ']' ? 8 : -8));
+    if (e.key === '/') { e.preventDefault(); type(rows.length - 1); } else if (e.code === 'KeyM') C.mode === 'map' ? enterWalk() : view('map'); else if (e.code === 'KeyT') links(); else if (e.key === '[' || e.key === ']') setPace(+$('pace').value + (e.key === ']' ? 8 : -8));
     else if (e.code === 'Space' && C.auto && !e.target.matches('button')) { e.preventDefault(); play(); } else if (e.key === 'Escape') { if (arming) arm(false); else if (C.auto) { C.stop(); paint(); } else if (st.sel) { st.sel = null; paint(); } else if (st.find) find(null); else if (C.mode === 'walk') view('map'); }
   }, { signal });
 

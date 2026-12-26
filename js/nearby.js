@@ -1,5 +1,5 @@
 // Food and coffee: the data behind "find the nearest", and its markers on the map.
-import { pointPlace } from './router.js?v=f495d605';
+import { pointPlace } from './router.js?v=e91dc302';
 export const KINDS = {
   food: { one: 'Food', many: 'places to eat', al: ['food', 'restaurant', 'lunch'], icon: 'M7 3v6a2 2 0 0 0 4 0V3M9 3v18M17 21v-7h-2.5V7c0-2.5 1-4 2.5-4z' },
   coffee: { one: 'Coffee', many: 'coffee places', al: ['coffee', 'cafe', 'tea'], icon: 'M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3m4-3v3' },

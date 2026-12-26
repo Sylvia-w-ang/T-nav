@@ -32,7 +32,7 @@ h1{margin:0 0 12px;font-size:23px;line-height:1.1;font-weight:800;letter-spacing
 #modes button{height:40px;border-radius:4px;font-size:14px;font-weight:600;padding-top:3px;color:#d4dff0}
 #modes button[aria-pressed=true]{background:#fff;color:var(--navy)}
 #list{position:absolute;left:12px;right:12px;margin:4px 0 0;padding:4px;list-style:none;background:#fff;color:var(--ink);border-radius:8px;box-shadow:0 10px 30px #0a214566;max-height:min(380px,50vh);overflow-y:auto;z-index:9}
-#list li{display:grid;grid-template-columns:46px minmax(0,1fr);gap:0 8px;padding:8px 8px 5px;border-radius:5px;cursor:pointer;min-height:44px;align-items:center}
+#list li{display:grid;grid-template-columns:54px minmax(0,1fr);gap:0 8px;padding:8px 8px 5px;border-radius:5px;cursor:pointer;min-height:44px;align-items:center}
 #list li[aria-selected=true],#list li:hover{background:#e6edfb}
 #list b{font-weight:800;font-size:18px;color:var(--navy)}#list small{display:block;color:var(--soft);font-size:13px;line-height:1.2}
 #list .none{display:block;cursor:default;color:var(--soft)}
@@ -50,7 +50,7 @@ h1{margin:0 0 12px;font-size:23px;line-height:1.1;font-weight:800;letter-spacing
 #card ol{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--line)}
 #card li button{display:flex;gap:12px;justify-content:space-between;width:100%;text-align:left;padding:10px 0 7px;border-bottom:1px solid var(--line);font-size:15px;min-height:44px;align-items:center}
 #card li button:hover{color:var(--route)}#card li span{color:var(--soft);white-space:nowrap;font-variant-numeric:tabular-nums}
-#card li.stop button{font-weight:800;color:var(--navy);background:#eef3fd;padding-left:8px;padding-right:8px}#card li.in button{color:#a3125f;font-weight:600}#more{display:none}
+#card li.stop button{font-weight:800;color:var(--navy);background:#eef3fd;padding-left:8px;padding-right:8px}#card li.in button{color:#a3125f;font-weight:600}#more,#fold,#done,#about,.acts.ph{display:none}
 
 #bar{position:fixed;top:calc(16px + var(--safe-t));right:max(16px,env(safe-area-inset-right,0px));left:384px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;z-index:4;pointer-events:none}
 #bar>*{pointer-events:auto}
@@ -92,20 +92,39 @@ body.walk #zin,body.walk #zout,body.walk #north{display:none}
 @media(max-width:1380px){#hint{display:none}}
 @media(max-width:1100px) and (min-width:761px){#banner{left:auto;right:16px;translate:none;width:min(420px,calc(100% - 400px))}}
 @media(pointer:coarse){body.walk #stick{display:block}}
-@media(max-width:760px){
-  #panel{left:8px;right:8px;width:auto;top:calc(8px + var(--safe-t));padding:10px 8px 8px 12px}h1{display:none}
-  #rows{gap:6px;max-height:174px}#tools.slim #zin,#tools.slim #zout{display:none}#add{height:44px;margin:2px 0 -6px 40px}#modes{margin:8px 4px 0 0}#modes button{height:44px}#campus{margin:-6px 4px 8px 0}
-  #near{order:3;width:100%;gap:5px;flex-wrap:nowrap}#near button{height:44px;padding:0 9px 0 6px;font-size:14px;gap:3px}#near svg{width:18px}
-  #bar{left:8px;right:8px;top:calc(var(--panel-h,170px) + 16px + var(--safe-t));gap:6px}#views button,#looks button{padding:3px 11px 0}#legend{top:calc(var(--panel-h,170px) + var(--bar-h,50px) + 24px + var(--safe-t));right:8px}
-  #card{left:8px;right:8px;width:auto;top:auto;bottom:calc(8px + var(--safe-b));padding:12px 14px;max-height:52%}
-  #card.finding{max-height:38%}#card.finding~#tools{display:none}
-  #card.short ol{display:none}#more{display:block}.acts{margin-top:10px;gap:6px}.acts button{padding:3px 8px 0;font-size:14px}
-  #card h2{font-size:26px}.big b{font-size:30px}
-  #tools{right:8px;bottom:calc(var(--card-h,0px) + 44px + var(--safe-b))}#credit{right:8px;left:auto;bottom:calc(var(--card-h,0px) + 14px + var(--safe-b));padding:4px 8px 2px;max-width:calc(100% - 16px)}
-  #stick{bottom:calc(var(--card-h,0px) + 60px + var(--safe-b))}#credit a:nth-child(2),#credit{font-size:12px}
-  #banner{top:calc(var(--panel-h,170px) + var(--bar-h,50px) + 24px + var(--safe-t));width:calc(100% - 16px)}
-  #speed{left:152px;right:62px;width:auto;bottom:calc(var(--card-h,0px) + 60px + var(--safe-b));padding:8px 12px 2px}
-  body.walk #panel{display:none}body.walk #bar{top:calc(8px + var(--safe-t))}body.walk #banner{top:calc(18px + var(--bar-h,50px) + var(--safe-t));width:calc(100% - 16px)}body.walk #legend{top:auto;bottom:calc(var(--card-h,0px) + 60px)}
-  body.walk #card.short .note,body.walk #card.short .sub{display:none}
+/* Phones, upright or on their side. js/main.js has the same test in phone(). The map keeps the middle of the screen. */
+@media(max-width:760px),(max-height:480px){
+  html,body{overscroll-behavior:none}#fold,#panel,#bar,#tools,#stick,.pin,.mk,.acts,#speed label{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #fold{position:fixed;z-index:5;left:8px;right:106px;top:calc(8px + var(--safe-t));height:50px;display:flex;align-items:center;gap:10px;padding:0 12px;text-align:left;background:var(--navy);color:#fff;border-radius:10px;box-shadow:0 4px 16px #12305c40}#fold svg{flex:none;color:#ffcf66}
+  #fold span{flex:1}#fold b,#fold small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.25}#fold b{font-size:16px;font-weight:700}#fold small{font-size:12px;color:#c4d3ea}
+  h1{display:none}#panel{display:none;left:8px;right:8px;width:auto;max-width:480px;top:calc(8px + var(--safe-t));padding:10px 8px 8px 12px}
+  .open #panel{display:block}.open #fold,.open #bar,.open #tools,.open #banner,.open #legend,.open #speed,.open body #stick,.open body #person{display:none}
+  #rows{gap:6px;max-height:min(174px,40vh)}#add{display:inline-flex;height:44px;margin:2px 0 -6px 40px}#modes{margin:8px 4px 0 0}#modes button{height:44px}#campus{margin:-6px 4px 8px 0}#campus button{height:44px}
+  #done{display:block;float:right;height:44px;margin:2px 4px -6px 0;padding:3px 16px 0;border-radius:6px;font-size:15px;font-weight:700;color:#ffcf66}#about{display:block;margin:8px 0 0;font-size:12px;color:#c4d3ea}
+  #bar{left:8px;right:8px;top:calc(64px + var(--safe-t));gap:6px;flex-wrap:nowrap;justify-content:space-between}
+  #looks{position:fixed;right:8px;top:calc(8px + var(--safe-t));height:50px}#views button,#looks button{padding:3px 10px 0}#looks button{flex:1;min-width:42px}
+  #views{padding:0;white-space:nowrap}#views button{font-size:14px;padding:3px 8px 0;border-radius:8px}#near{gap:5px;flex-wrap:nowrap}#near button{height:44px;padding:0 8px 0 5px;font-size:14px;gap:3px}#near svg{width:18px}
+  #legend{top:calc(114px + var(--safe-t));right:8px;font-size:13px;padding:6px 10px 4px}
+  #card{left:8px;right:8px;width:auto;top:auto;bottom:calc(8px + var(--safe-b));padding:12px 12px 10px;max-height:46%;overscroll-behavior:contain}#card.finding{max-height:40%}
+  #card h2{font-size:24px}#card h2.long{font-size:20px}.big b{font-size:28px}.big{font-size:16px;gap:16px}.acts{margin-top:10px;gap:6px}.acts button{padding:3px 6px 0;font-size:14px;flex:1 1 auto}.acts.ph{display:flex}
+  #more{display:block;float:right;height:44px;margin:-8px -6px -8px 8px;padding:3px 10px 0;border-radius:6px;font-weight:700;font-size:14px;color:var(--route)}
+  #card.short ol,#card.short .near,#card.finding.short .sub,#card.trip.short .note:not(.warn),body.walk #card.short .sub{display:none}
+  .lb.hot{max-width:200px;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+  #tools{right:8px;bottom:calc(var(--card-h,0px) + 16px + var(--safe-b))}
+  #credit{left:8px;right:auto;bottom:calc(var(--card-h,0px) + 14px + var(--safe-b));padding:3px 6px 1px;font-size:11px;border-radius:4px}#credit span{display:none}
+  #stick{left:8px;bottom:calc(var(--card-h,0px) + 40px + var(--safe-b));width:112px;height:112px}#stick i{left:31px;top:31px}
+  #speed{left:128px;right:60px;width:auto;max-width:260px;bottom:calc(var(--card-h,0px) + 40px + var(--safe-b));padding:8px 12px 2px}
+  #banner{top:calc(114px + var(--safe-t));width:calc(100% - 16px);max-width:480px;padding:8px 14px 11px}#banner strong{font-size:17px}#banner span{font-size:14px}
+  body.walk #legend{top:auto;bottom:calc(var(--card-h,0px) + 160px + var(--safe-b))}
+}
+@media(max-width:374px){#views button,#near button{font-size:13px;padding-left:5px;padding-right:5px}#near svg{display:none}#bar,#near{gap:4px}}
+@media(max-width:760px) and (max-height:720px),(max-height:480px){.finding:not(.short)~#tools #zin,.finding:not(.short)~#tools #zout,.trip:not(.short)~#tools #zin,.trip:not(.short)~#tools #zout{display:none}}
+/* On its side: one row on top, the card in the corner. */
+@media(max-height:480px) and (min-width:600px){
+  #fold{right:auto;left:max(8px,env(safe-area-inset-left,0px));width:calc(100% - 488px);max-width:352px}#bar{top:calc(11px + var(--safe-t));left:auto;right:calc(106px + env(safe-area-inset-right,0px))}#looks,#tools{right:max(8px,env(safe-area-inset-right,0px))}
+  #panel{right:auto;left:max(8px,env(safe-area-inset-left,0px));width:400px;max-height:calc(100% - 16px)}#rows{max-height:max(94px,100vh - 230px)}#about{display:none}
+  #card,#card.finding{right:auto;left:max(8px,env(safe-area-inset-left,0px));width:340px;max-height:calc(100% - 82px)}.open #card{display:none}
+  #tools{bottom:calc(8px + var(--safe-b))}#credit{left:auto;right:62px;bottom:calc(8px + var(--safe-b))}#banner{top:calc(66px + var(--safe-t));left:auto;right:62px;translate:none;width:min(320px,100% - 420px)}#legend{top:calc(66px + var(--safe-t));right:62px}
+  body.walk #card{left:calc(130px + env(safe-area-inset-left,0px))}#stick{left:max(8px,env(safe-area-inset-left,0px));bottom:calc(8px + var(--safe-b))}body.walk #card{width:300px;max-height:calc(100% - 134px)}#speed{left:max(8px,env(safe-area-inset-left,0px));right:auto;width:200px;bottom:auto;top:calc(66px + var(--safe-t))}body.walk #legend{bottom:auto;top:calc(136px + var(--safe-t))}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
