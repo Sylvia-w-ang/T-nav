@@ -330,7 +330,7 @@ for q in places:
         for s in solids:
             if s['b'] == q['b']: s['c'] = ov['colours'][q['key']]
 out = dict(id=ID, core=CFG['core'], origin=[LON, LAT], kx=KX, ky=KY, buildings=buildings, solids=solids, places=places, nodes=dm([nodes[k] for k in keep]), names=names, edges=out_edges, ground=ground, trees=trees, streets=streets, release='2026-12-16')
-# Washrooms, food, coffee and drinking water. b is the building one is inside, or -1.
+# Washrooms, food and coffee. b is the building one is inside, or -1.
 spots = []
 for s in sorted(osm['spots'], key=lambda s: s['id']):
     g = proj(Point(*s['at']))

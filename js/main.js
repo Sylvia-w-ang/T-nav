@@ -1,8 +1,8 @@
-import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=fe5d8661';
-import { createScene, shared } from './scene.js?v=fe5d8661';
-import { KINDS, createSpots, createMarkers } from './nearby.js?v=fe5d8661';
-import { createLabels } from './labels.js?v=fe5d8661';
-import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=fe5d8661';
+import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=bdcbe6ae';
+import { createScene, shared } from './scene.js?v=bdcbe6ae';
+import { KINDS, createSpots, createMarkers } from './nearby.js?v=bdcbe6ae';
+import { createLabels } from './labels.js?v=bdcbe6ae';
+import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=bdcbe6ae';
 
 const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
@@ -102,7 +102,7 @@ function start(data, cfg, link) {
     } else if (st.find) {
       const f = st.find, k = KINDS[f.kind], top = f.list.slice(0, 8); c.append(el('h2', 'long', `Nearest ${k.many}`), el('p', 'sub', f.hits.length ? `On foot from ${f.from}.` : 'None can be reached on foot from here.'));
       const l = el('ul', 'near'); for (const h of top) { const li = el('li'), b = el('button'), d = el('div', '', h.p.n); d.append(el('small', '', h.same > 1 ? `${h.p.home?.n || h.p.a}, ${h.same} mapped` : h.p.a)); b.append(d, el('span', '', h.len ? `${h.minutes} min` : 'Here')); b.onclick = () => { st.sel = h.p; C.look(h.p.p[0] / 10, h.p.p[1] / 10, 260); paint(); }; li.append(b); l.append(li); } c.append(l);
-      if (f.kind === 'wc' || f.kind === 'water') c.append(el('p', 'note', `Only ${f.hits.length} are mapped on this campus. Other buildings may have ${k.many} that are missing here.`));
+      if (f.kind === 'wc') c.append(el('p', 'note', `Only ${f.hits.length} are mapped on this campus. Other buildings may have ${k.many} that are missing here.`));
       acts(['Close', () => find(null)]);
     } else if (st.same && st.to.spot) c.append(el('p', 'note', `${st.to.n} is in the building you start from: ${st.to.a}.`));
     else if (st.same) c.append(el('p', 'note', 'Start and destination are the same building. Pick another one to get a route.'));
@@ -134,7 +134,7 @@ function start(data, cfg, link) {
     st.sel = null; if (!kind || st.find?.kind === kind) { st.find = null; paint(); return; } closeList();
     // Measure from the walker while walking, else the chosen start, else this device, else the walker if they were put somewhere, else the middle of the view.
     const walking = C.mode === 'walk', at = walking ? standing() : st.from || st.here || (st.placed ? standing() : pointPlace(graph, [C.goal.x, -C.goal.z], { key: 'middle', n: 'the middle of the map', a: '' }));
-    const hits = nearest(graph, at, spots.list.filter(p => p.kind === kind).map(spots.ready), st.mode); const seen = new Map(), list = hits.filter(h => { const k = h.p.b >= 0 && (kind === 'wc' || kind === 'water') ? h.p.b : h.p.key; seen.set(k, (seen.get(k) || 0) + 1); return seen.get(k) === 1; }); for (const h of list) h.same = seen.get(h.p.b) || 1; // one line per building
+    const hits = nearest(graph, at, spots.list.filter(p => p.kind === kind).map(spots.ready), st.mode); const seen = new Map(), list = hits.filter(h => { const k = h.p.b >= 0 && kind === 'wc' ? h.p.b : h.p.key; seen.set(k, (seen.get(k) || 0) + 1); return seen.get(k) === 1; }); for (const h of list) h.same = seen.get(h.p.b) || 1; // one line per building
     st.find = { kind, hits, list, at, from: at.key === 'stand' ? 'where the walker is' : at.key === 'here' ? 'your location' : at.code || at.n };
     $('card').classList.remove('short'); paint();
     if (!walking && hits.length) { const pts = [[at.p[0] / 10, at.p[1] / 10], ...hits.slice(0, 5).map(h => [h.p.p[0] / 10, h.p.p[1] / 10])]; C.fit(pts, pads()); }
@@ -145,7 +145,7 @@ function start(data, cfg, link) {
     const from = walking ? standing() : st.from || (at && at.key !== 'middle' ? at : null); if (ahead.length > MOST - 2) { note(`A trip can have up to ${MOST - 1} destinations.`); return; }
     st.find = null; rows.splice(0, rows.length, { p: from }, { p }, ...ahead.map(p => ({ p }))); drawRows(); st.sel = null; if (phone()) $('card').classList.add('short'); reroute(true); if (!from) rows[0].el.focus();
   }
-  $('near').replaceChildren(...Object.entries(KINDS).map(([k, v]) => { const b = el('button'); b.dataset.k = k; b.setAttribute('aria-pressed', false); b.setAttribute('aria-label', `Nearest ${v.many}`); b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${v.icon}"/></svg>`; b.append(k === 'water' ? 'Water' : v.one); b.onclick = () => find(k); return b; }));
+  $('near').replaceChildren(...Object.entries(KINDS).map(([k, v]) => { const b = el('button'); b.dataset.k = k; b.setAttribute('aria-pressed', false); b.setAttribute('aria-label', `Nearest ${v.many}`); b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${v.icon}"/></svg>`; b.append(v.one); b.onclick = () => find(k); return b; }));
 
   // ---- drop the walker anywhere ----
   let arming = false;

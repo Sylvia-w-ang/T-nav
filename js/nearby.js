@@ -1,10 +1,9 @@
-// Washrooms, food, coffee and drinking water: the data behind "find the nearest", and its markers on the map.
-import { pointPlace } from './router.js?v=fe5d8661';
+// Washrooms, food and coffee: the data behind "find the nearest", and its markers on the map.
+import { pointPlace } from './router.js?v=bdcbe6ae';
 export const KINDS = {
   wc: { one: 'Washroom', many: 'washrooms', al: ['washroom', 'washrooms', 'toilet', 'bathroom', 'restroom'], icon: 'M8 4.5h.01M16 4.5h.01M6 8.5h4v6H9V20H7v-5.5H6zM16 8.5l-2.5 6.5h5zM15 15v5m2-5v5' },
   food: { one: 'Food', many: 'places to eat', al: ['food', 'restaurant', 'lunch'], icon: 'M7 3v6a2 2 0 0 0 4 0V3M9 3v18M17 21v-7h-2.5V7c0-2.5 1-4 2.5-4z' },
   coffee: { one: 'Coffee', many: 'coffee places', al: ['coffee', 'cafe', 'tea'], icon: 'M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3m4-3v3' },
-  water: { one: 'Water fountain', many: 'water fountains', al: ['water', 'water fountain', 'drinking water', 'bottle'], icon: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z' },
 };
 const DAY = { Mo: 'Mon', Tu: 'Tue', We: 'Wed', Th: 'Thu', Fr: 'Fri', Sa: 'Sat', Su: 'Sun' };
 const floor = l => (!/^-?\d+$/.test(l || '') ? '' : +l < 0 ? 'basement' : +l === 0 ? 'ground floor' : 'level ' + l);
@@ -13,7 +12,7 @@ const floor = l => (!/^-?\d+$/.test(l || '') ? '' : +l < 0 ? 'basement' : +l ===
 export function createSpots(data, graph, byB) {
   const list = (data.spots || []).map(s => {
     const k = KINDS[s.k], home = byB.get(s.b), house = home ? home.code || home.n : '', where = [home?.n || s.ad, floor(s.l)].filter(Boolean).join(', ');
-    const facts = [s.i, s.w === 'yes' || s.w === 'designated' ? 'Marked wheelchair accessible.' : s.w === 'no' ? 'Marked not wheelchair accessible.' : '', s.bottle ? 'Fills bottles.' : '', s.customers ? 'For customers.' : '', s.c ? s.c[0].toUpperCase() + s.c.slice(1) + '.' : '', s.o ? 'Hours on the map: ' + s.o.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su)\b/g, d => DAY[d]).replace(/;\s*/g, '; ') + '.' : ''].filter(Boolean).map(t => (/[.]$/.test(t) ? t : t + '.'));
+    const facts = [s.i, s.w === 'yes' || s.w === 'designated' ? 'Marked wheelchair accessible.' : s.w === 'no' ? 'Marked not wheelchair accessible.' : '', s.customers ? 'For customers.' : '', s.c ? s.c[0].toUpperCase() + s.c.slice(1) + '.' : '', s.o ? 'Hours on the map: ' + s.o.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su)\b/g, d => DAY[d]).replace(/;\s*/g, '; ') + '.' : ''].filter(Boolean).map(t => (/[.]$/.test(t) ? t : t + '.'));
     return { key: s.id, kind: s.k, spot: true, code: '', n: s.n || (house ? `${k.one}, ${house}` : k.one), a: where || (s.b < 0 ? 'Outdoors' : 'Building not named on this map'), al: s.n ? [] : k.al, b: s.b, p: s.p, facts, home };
   });
   /** Work out where routes to a place end, the first time it is needed: a door of its building, or the closest path. */
