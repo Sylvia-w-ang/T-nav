@@ -15,7 +15,7 @@ Live location needs HTTPS (or localhost).
 
 ## What it does
 
-- Nearest washroom, food and coffee, by walking time
+- Nearest food and coffee, by walking time
 - Up to eight destinations in one trip. Drag them into another order
 - A 2D map and a 3D one
 - Three campuses. The site opens on the one you are standing on, or the last one you looked at
@@ -40,8 +40,9 @@ Live location needs HTTPS (or localhost).
   OpenStreetMap; nine are marked `unconfirmed` in `data/overrides.json` and warned about in the app.
   Check them on foot, then change `source`, or delete them.
 - 51 of 151 coded buildings at St. George and 2 of 15 at Mississauga have no mapped door. Their routes end at the nearest path, and the app says so.
-- Washrooms, food and coffee come from OpenStreetMap, and only what is mapped there shows up. Washrooms
-  are far from complete (13 washrooms mapped at St. George). Add missing ones on openstreetmap.org.
+- Food and coffee come from OpenStreetMap, U of T's own dining lists (typed into `data/overrides.json`, December 2026)
+  and Overture's business directory. Directory entries say so on their card, since some may have moved or closed.
+  The Scarborough list comes from a search summary of its page, which blocks automated reading.
 - "Fewest steps" avoids mapped stairs only. It knows nothing about ramps, slopes, lifts or automatic doors,
   so it is not an accessibility guarantee.
 - Building codes come from a 2017 list; corrections are in `data/overrides.json`.

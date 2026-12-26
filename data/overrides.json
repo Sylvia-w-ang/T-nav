@@ -170,7 +170,62 @@
     "kind": "inside",
     "source": "unconfirmed"
    }
-  ]
+  ],
+  "food": {
+   "source": "foodservices.utoronto.ca/where-to-eat, December 2026. add: [name, food or coffee, building code or name, or lon and lat]. drop: names (or name|address for one branch) that are gone, not public or listed twice.",
+   "add": [
+    ["Oak House Dining Commons", "food", "Oak House"],
+    ["CampusOne Dining Commons", "food", "CampusOne"],
+    ["New College Dining Commons", "food", "WI"],
+    ["Sid's Food Hall", "food", "SS"],
+    ["Robarts Food Hall", "food", "RL", "2"],
+    ["MSB Food Hall", "food", "MS"],
+    ["Starbucks", "coffee", "RL", "2"],
+    ["CHICHA San Chen", "coffee", "MS"],
+    ["Kung Fu Tea", "coffee", "SS"],
+    ["RC Coffee", "coffee", "SS"],
+    ["Second Cup", "coffee", "SS"],
+    ["Second Cup", "coffee", "MY"],
+    ["Second Cup", "coffee", "WS"],
+    ["Second Cup", "coffee", "RT"],
+    ["About Noon by Veda", "coffee", "BA"],
+    ["The Exchange Café", "food", "RT"],
+    ["18feet Espresso Bar & Cheong", "coffee", "PB"],
+    ["Kibo Café & Market", "coffee", "Schwartz Reisman Innovation Campus"],
+    ["Kibo Café & Market", "coffee", "SM"],
+    ["Terima Coffee + Pantry Bar", "coffee", "LW"],
+    ["Caffe'in", "coffee", "OI"],
+    ["Music Cafe", "coffee", "EJ"],
+    ["Bar Mercurio", "food", "JH"],
+    ["Second Cup x Chocolato", "coffee", "KS"],
+    ["L'Espresso Bar Mercurio", "coffee", "WO"],
+    ["Howard Ferguson Dining Hall", "food", "MO"],
+    ["Café Reznikoff", "coffee", "MO"],
+    ["Gallery Grill", "food", "HH", "2"],
+    ["The Arbor Room", "food", "HH", "-1"],
+    ["The Buttery", "coffee", "LA"],
+    ["The Faculty Club", "food", "FC"],
+    ["Canada Room", "food", "BR"],
+    ["Kelly's Cafe", "coffee", "KL"],
+    ["Mike's Café", "coffee", "BR"],
+    ["Wheels & Co. Beans", "coffee", [ -79.396275, 43.661828 ]],
+    ["Wolfond Centre (kosher)", "food", [ -79.40047, 43.66354 ]]
+   ],
+   "drop": [
+    "Food court seating",
+    "Medical Sciences Cafeteria",
+    "Robarts Library Cafeteria",
+    "New College Cafeteria",
+    "Robarts Cafeteria",
+    "Caplansky's Deli",
+    "Chase Hospitality Group",
+    "The One Eighty",
+    "Cafe AC",
+    "Tim Hortons|100 St George St",
+    "Pi Co. Pizza Bar|180 Bloor St W",
+    "Gelato Simply Italian"
+   ]
+  }
  },
  "utm": {
   "skip": [
@@ -268,7 +323,44 @@
     "kind": "inside",
     "source": "unconfirmed"
    }
-  ]
+  ],
+  "food": {
+   "source": "www.utm.utoronto.ca/hospitality/Food, December 2026",
+   "add": [
+    ["Davis Food Court", "food", "DV"],
+    ["Chef's Table", "food", "DV"],
+    ["Ah-So Sushi", "food", "DV"],
+    ["Thaï Express", "food", "DV"],
+    ["Harvey's", "food", "DV"],
+    ["Tex Mex Grill", "food", "DV"],
+    ["Shawarma Rotisserie", "food", "DV"],
+    ["CRISP Fresh Salads", "food", "DV"],
+    ["SAMMIES", "food", "DV"],
+    ["UTM Smoked Meat", "food", "DV"],
+    ["FUSION8", "food", "DV"],
+    ["Kettle Meal", "food", "DV"],
+    ["Flex Bowl", "food", "DV"],
+    ["Colman Commons", "food", "Oscar Peterson Hall"],
+    ["North Side Bistro", "food", "DH"],
+    ["Fair Trade Café", "coffee", "MN"],
+    ["Circuit Break Café", "coffee", "CC"],
+    ["IB Court", "food", "IB"],
+    ["Subway", "food", "IB"],
+    ["Quesada", "food", "IB"],
+    ["Ah-So Sushi", "food", "IB"],
+    ["Second Cup", "coffee", "KN"],
+    ["Tim Hortons", "coffee", "DV"],
+    ["Starbucks", "coffee", "DH"],
+    ["Starbucks", "coffee", "HM"],
+    ["Booster Juice", "food", "RA"],
+    ["The Blind Duck", "food", "XR"],
+    ["Chatime", "coffee", "XR"]
+   ],
+   "drop": [
+    "Bento Sushi",
+    "Booster Juice|3359 Mississauga Road North"
+   ]
+  }
  },
  "utsc": {
   "skip": [
@@ -349,6 +441,43 @@
     "kind": "inside",
     "source": "unconfirmed"
    }
-  ]
+  ],
+  "food": {
+   "source": "www.utsc.utoronto.ca/food/where-eat as listed by web search, December 2026",
+   "add": [
+    ["Pita Lite", "food", "SL"],
+    ["KFC Express", "food", "SL"],
+    ["Asian Gourmet", "food", "SL"],
+    ["Bistro 1265", "food", "SL"],
+    ["Hero Certified Burgers", "food", "SL"],
+    ["Subway", "food", "SL"],
+    ["INS Market", "food", "SL"],
+    ["Chatime", "coffee", "SL"],
+    ["Market Place", "food", [ -79.187116, 43.783524 ], "", ""],
+    ["Bento Sushi", "food", [ -79.187116, 43.783524 ], "", "Market Place"],
+    ["Chef's Corner", "food", [ -79.187116, 43.783524 ], "", "Market Place"],
+    ["Chopsticks", "food", [ -79.187116, 43.783524 ], "", "Market Place"],
+    ["Osmow's", "food", [ -79.187116, 43.783524 ], "", "Market Place"],
+    ["Pico and Lime", "food", [ -79.187116, 43.783524 ], "", "Market Place"],
+    ["Pizza Pizza", "food", [ -79.187116, 43.783524 ], "", "Market Place"],
+    ["Bao Mama", "food", [ -79.187116, 43.783524 ], "", "Market Place"],
+    ["Café Dépôt", "coffee", "IA"],
+    ["La Prep", "coffee", "IC"],
+    ["Harmony Commons Dining Hall", "food", "Harmony Commons"],
+    ["Blessinglicious", "food", "KW"],
+    ["Starbucks", "coffee", "HW"],
+    ["Tim Hortons", "coffee", "BV"],
+    ["Pizza Pizza", "food", "Toronto Pan Am Sports Centre"],
+    ["Booster Juice", "food", "Toronto Pan Am Sports Centre"],
+    ["Pool Sides Bar & Grille", "food", "Toronto Pan Am Sports Centre"],
+    ["Tim Hortons", "coffee", "Toronto Pan Am Sports Centre"]
+   ],
+   "drop": [
+    "Student Centre",
+    "Starbucks Coffee Company",
+    "Pool Sides Bar and Grill",
+    "Pizza Pizza"
+   ]
+  }
  }
 }

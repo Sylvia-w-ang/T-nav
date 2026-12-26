@@ -330,17 +330,42 @@ for q in places:
         for s in solids:
             if s['b'] == q['b']: s['c'] = ov['colours'][q['key']]
 out = dict(id=ID, core=CFG['core'], origin=[LON, LAT], kx=KX, ky=KY, buildings=buildings, solids=solids, places=places, nodes=dm([nodes[k] for k in keep]), names=names, edges=out_edges, ground=ground, trees=trees, streets=streets, release='2026-12-16')
-# Washrooms, food and coffee. b is the building one is inside, or -1.
-spots = []
+# Food and coffee. OpenStreetMap first (best positions and floors), then the places in overrides.json, then Overture's business
+# directory where it is recent and confident and the place is not on the map yet. b is the building one is inside, or -1.
+import re, unicodedata
+spots = []; more = ov.get('food', {}); by_code = {**{p['n']: p for p in places}, **{p['code']: p for p in places if p['code']}}
+PLAIN = set('the and of cafe coffee restaurant bar grill pub kitchen house food pizza sushi tea noodle noodles ramen chicken shawarma bbq bakery deli express co company inc toronto college bloor yorkville downtown canada uoft utsc utm university hall dining court'.split())
+def words(n):
+    n = re.sub(r"['’`.]", '', unicodedata.normalize('NFKD', n)); w = set(re.findall(r'\w+', ''.join(c for c in n if not unicodedata.combining(c)).lower())); return (w - PLAIN) or w
+def known(n, p, far):
+    w = words(n); return next((q for q in spots if math.dist(q['p'], p) < far * 10 and (w & words(q['n']) or ''.join(sorted(w)) == ''.join(sorted(words(q['n']))))), None)
+def inside(g):
+    b = next((int(i) for i in btree.query(g) if blds[i][0].contains(g)), -1)
+    return b if b >= 0 else next((int(i) for i in btree.query(g.buffer(3)) if blds[i][0].distance(g) < 1.5), -1)
 for s in sorted(osm['spots'], key=lambda s: s['id']):
     g = proj(Point(*s['at']))
-    if not g.within(CORE): continue
-    twin = next((q for q in spots if q['k'] == s['k'] and q['l'] == s['l'] and (q['n'] == s['n'] or q['n'].split()[:2] == s['n'].split()[:2]) and math.dist(q['p'], dm([(g.x, g.y)])) < (150 if s['k'] == 'wc' else 400 if s['n'] else 60)), None)
-    if twin:  # the men's room next to the women's, or one cafe mapped twice
-        twin['i'] = ', '.join(sorted({*filter(None, twin['i'].split(', ')), *filter(None, s['i'].split(', '))})); twin['w'] = twin['w'] or s['w']; twin['o'] = twin['o'] or s['o']; continue
-    b = next((int(i) for i in btree.query(g) if blds[i][0].contains(g)), -1)
-    if b < 0: b = next((int(i) for i in btree.query(g.buffer(3)) if blds[i][0].distance(g) < 1.5), -1)
-    spots.append({**{k: v for k, v in s.items() if k != 'at'}, 'p': dm([(g.x, g.y)]), 'b': b})
+    if not g.within(CORE) or s['n'] in more.get('drop', []): continue
+    p = dm([(g.x, g.y)]); twin = next((q for q in spots if q['k'] == s['k'] and q['l'] == s['l'] and q['n'] == s['n'] and math.dist(q['p'], p) < (400 if s['n'] else 60)), None)
+    if twin: twin['w'] = twin['w'] or s['w']; twin['o'] = twin['o'] or s['o']; continue  # one place mapped twice
+    spots.append({**{k: v for k, v in s.items() if k != 'at'}, 'p': p, 'b': inside(g)})
+count = [len(spots)]
+for n, k, code, *level in more.get('add', []):  # [name, food|coffee, building code or name or [lon, lat], floor, what to call the spot]
+    if isinstance(code, list): g = proj(Point(*code)); home = dict(p=dm([(g.x, g.y)]), b=inside(g))
+    else: home = by_code[code]
+    same = [q for q in spots if (q['b'] == home['b'] >= 0 or q['b'] < 0 and math.dist(q['p'], home['p']) < 600) and words(n) & words(q['n'])]
+    twin = max(same, key=lambda q: len(words(n) & words(q['n'])) - (q.get('ok') or 0) * 9, default=None)
+    if twin and not twin.get('ok'): twin['ok'] = 1; twin['n'] = n; twin['l'] = twin['l'] or (level or [''])[0]; continue
+    spots.append(dict(id='u' + re.sub(r'[^a-z0-9]', '', (str(code) + n).lower()), k=k, n=n, l=level[0] if level else '', ad=level[1] if len(level) > 1 else '', p=home['p'], b=home['b'], ok=1))
+count.append(len(spots))
+GOOD = {'meta', 'Uberall', 'DAC', 'RenderSEO', 'AllThePlaces'}
+for f in sorted(json.load(open(os.path.join(RAW, 'place.geojson')))['features'], key=lambda f: (-f['properties']['confidence'], f['properties']['id'])):
+    q = f['properties']; t = q.get('taxonomy') or {}; h = t.get('hierarchy') or []; g = proj(shape(f['geometry'])); n = (q.get('names') or {}).get('primary') or ''
+    if 'food_and_drink' not in h or not g.within(CORE) or q['confidence'] < 0.85 or q.get('operating_status') not in (None, 'open') or not GOOD & {s['dataset'] for s in q['sources']}: continue
+    p = dm([(g.x, g.y)]); ad = ((q.get('addresses') or [{}])[0].get('freeform') or '').strip()
+    if {n, n + '|' + ad} & set(more.get('drop', [])) or 'No Public Access' in ad or known(n, p, 110): continue
+    kind = 'coffee' if t['primary'] in ('cafe', 'coffee_shop', 'tea_room', 'bubble_tea_shop') else 'food'
+    spots.append(dict(id='v' + re.sub('[^0-9a-z]', '', q['id'])[:12], k=kind, n=n, ad=ad, c=t['primary'].replace('_', ' '), v=1, p=p, b=inside(g)))
+print('spots from osm, overrides, overture:', count[0], count[1] - count[0], len(spots) - count[1])
 out['spots'] = [{k: v for k, v in s.items() if v not in ('', False) or k in ('n',)} for s in spots]
 from collections import Counter
 print('spots', Counter(s['k'] for s in spots), 'inside', sum(s['b'] >= 0 for s in spots))

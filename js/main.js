@@ -1,8 +1,8 @@
-import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=bdcbe6ae';
-import { createScene, shared } from './scene.js?v=bdcbe6ae';
-import { KINDS, createSpots, createMarkers } from './nearby.js?v=bdcbe6ae';
-import { createLabels } from './labels.js?v=bdcbe6ae';
-import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=bdcbe6ae';
+import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=f495d605';
+import { createScene, shared } from './scene.js?v=f495d605';
+import { KINDS, createSpots, createMarkers } from './nearby.js?v=f495d605';
+import { createLabels } from './labels.js?v=f495d605';
+import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=f495d605';
 
 const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
@@ -100,10 +100,9 @@ function start(data, cfg, link) {
       const p = st.sel; c.append(el('h2', '', p.code || p.n)); c.append(el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ') || 'Building'));
       acts(...(stops().length < 2 ? [['Go here', () => setPlace('to', p), 'go']] : []), ...(st.to ? [['Add stop', () => addStop(p), stops().length < 2 ? '' : 'go']] : []), ['Start here', () => setPlace('from', p)], ['Close', () => { st.sel = null; paint(); }]);
     } else if (st.find) {
-      const f = st.find, k = KINDS[f.kind], top = f.list.slice(0, 8); c.append(el('h2', 'long', `Nearest ${k.many}`), el('p', 'sub', f.hits.length ? `On foot from ${f.from}.` : 'None can be reached on foot from here.'));
-      const l = el('ul', 'near'); for (const h of top) { const li = el('li'), b = el('button'), d = el('div', '', h.p.n); d.append(el('small', '', h.same > 1 ? `${h.p.home?.n || h.p.a}, ${h.same} mapped` : h.p.a)); b.append(d, el('span', '', h.len ? `${h.minutes} min` : 'Here')); b.onclick = () => { st.sel = h.p; C.look(h.p.p[0] / 10, h.p.p[1] / 10, 260); paint(); }; li.append(b); l.append(li); } c.append(l);
-      if (f.kind === 'wc') c.append(el('p', 'note', `Only ${f.hits.length} are mapped on this campus. Other buildings may have ${k.many} that are missing here.`));
-      acts(['Close', () => find(null)]);
+      const f = st.find, k = KINDS[f.kind], top = f.hits.slice(0, f.show); c.append(el('h2', 'long', `Nearest ${k.many}`), el('p', 'sub', f.hits.length ? `${f.hits.length} on this campus and nearby, closest first. On foot from ${f.from}.` : 'None can be reached on foot from here.'));
+      const l = el('ul', 'near'); for (const h of top) { const li = el('li'), b = el('button'), d = el('div', '', h.p.n); d.append(el('small', '', h.p.a)); b.append(d, el('span', '', h.len ? `${h.minutes} min` : 'Here')); b.onclick = () => { st.sel = h.p; C.look(h.p.p[0] / 10, h.p.p[1] / 10, 260); paint(); }; li.append(b); l.append(li); } c.append(l);
+      acts(...(f.hits.length > f.show ? [['Show more', () => { const y = c.scrollTop; f.show += 20; paint(); c.scrollTop = y; }]] : []), ['Close', () => find(null)]);
     } else if (st.same && st.to.spot) c.append(el('p', 'note', `${st.to.n} is in the building you start from: ${st.to.a}.`));
     else if (st.same) c.append(el('p', 'note', 'Start and destination are the same building. Pick another one to get a route.'));
     else if (st.broken) c.append(el('p', 'note', `No walking route is mapped between ${st.broken.map(p => p.code || p.n).join(' and ')}.`));
@@ -122,7 +121,7 @@ function start(data, cfg, link) {
     } else if (st.from || st.to) { const p = st.to || st.from; c.append(el('h2', '', p.code || p.n), el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ')), el('p', 'note', st.to ? 'Pick a starting point to get a route.' : 'Pick a destination to get a route.')); }
     else c.hidden = true;
     for (const b of $('near').children) b.setAttribute('aria-pressed', st.find?.kind === b.dataset.k);
-    const trip = stops().filter(p => p.spot), near = st.find ? st.find.hits.slice(0, 40).filter(h => !trip.includes(h.p) && h.p !== st.sel) : []; if (rows[0].p?.spot) trip.unshift(rows[0].p); if (st.sel?.spot && !trip.includes(st.sel)) trip.unshift(st.sel);
+    const trip = stops().filter(p => p.spot), near = st.find ? st.find.hits.filter(h => !trip.includes(h.p) && h.p !== st.sel) : []; if (rows[0].p?.spot) trip.unshift(rows[0].p); if (st.sel?.spot && !trip.includes(st.sel)) trip.unshift(st.sel);
     marks.set([...trip.map(p => ({ p, text: p.n, main: true })), ...near.map(h => ({ p: h.p }))]);
     sizes();
   }
@@ -134,8 +133,8 @@ function start(data, cfg, link) {
     st.sel = null; if (!kind || st.find?.kind === kind) { st.find = null; paint(); return; } closeList();
     // Measure from the walker while walking, else the chosen start, else this device, else the walker if they were put somewhere, else the middle of the view.
     const walking = C.mode === 'walk', at = walking ? standing() : st.from || st.here || (st.placed ? standing() : pointPlace(graph, [C.goal.x, -C.goal.z], { key: 'middle', n: 'the middle of the map', a: '' }));
-    const hits = nearest(graph, at, spots.list.filter(p => p.kind === kind).map(spots.ready), st.mode); const seen = new Map(), list = hits.filter(h => { const k = h.p.b >= 0 && kind === 'wc' ? h.p.b : h.p.key; seen.set(k, (seen.get(k) || 0) + 1); return seen.get(k) === 1; }); for (const h of list) h.same = seen.get(h.p.b) || 1; // one line per building
-    st.find = { kind, hits, list, at, from: at.key === 'stand' ? 'where the walker is' : at.key === 'here' ? 'your location' : at.code || at.n };
+    const hits = nearest(graph, at, spots.list.filter(p => p.kind === kind).map(spots.ready), st.mode); 
+    st.find = { kind, hits, show: 8, at, from: at.key === 'stand' ? 'where the walker is' : at.key === 'here' ? 'your location' : at.code || at.n };
     $('card').classList.remove('short'); paint();
     if (!walking && hits.length) { const pts = [[at.p[0] / 10, at.p[1] / 10], ...hits.slice(0, 5).map(h => [h.p.p[0] / 10, h.p.p[1] / 10])]; C.fit(pts, pads()); }
   }

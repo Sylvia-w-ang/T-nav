@@ -12,5 +12,14 @@ for (const [id, start] of [['stg', 'BA'], ['utm', 'IB'], ['utsc', 'IC']]) test(`
     if (mode === 'shortest') for (let i = 1; i < hits.length; i++) assert.ok(hits[i].minutes >= hits[i - 1].minutes - 2);
   }
   assert.equal(new Set(spots.list.map(p => p.key)).size, spots.list.length);
-  assert.equal(search([...data.places, ...spots.list], 'washroom')[0].kind, 'wc'); assert.equal(search([...data.places, ...spots.list], start)[0].key, start);
+  assert.equal(search([...data.places, ...spots.list], 'coffee')[0].kind, 'coffee'); assert.equal(search([...data.places, ...spots.list], start)[0].key, start);
+});
+test('the places U of T lists are on the map, once each, and nothing else crept in', () => {
+  const all = JSON.parse(readFileSync(new URL('../data/overrides.json', import.meta.url)));
+  for (const id of ['stg', 'utm', 'utsc']) {
+    const { spots } = JSON.parse(readFileSync(new URL(`../data/${id}.json`, import.meta.url))), food = all[id].food;
+    assert.equal(spots.filter(s => s.ok).length, food.add.length, id);
+    for (const [n] of food.add) assert.ok(spots.some(s => s.ok && s.n === n), `${id} ${n}`);
+    assert.ok(spots.every(s => KINDS[s.k])); assert.ok(!spots.some(s => food.drop.includes(s.n) && !s.ok));
+  }
 });
