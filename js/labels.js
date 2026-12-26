@@ -1,5 +1,5 @@
 // HTML labels over the canvas, thinned out so none overlap.
-export function createLabels(host, data, { THREE, camera }) {
+export function createLabels(host, data, { THREE, camera, land }) {
   const v = new THREE.Vector3(), area = b => { const s = data.solids.filter(s => s.b === b)[0]; if (!s) return 0; let xs = [], ys = []; s.r[0].forEach((k, i) => (i % 2 ? ys : xs).push(k)); return (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)) / 100; };
   const items = data.places.map(p => ({ p, x: p.p[0] / 10, z: -p.p[1] / 10, y: p.b < 0 ? 3 : data.buildings[p.b].top / 10 + 3, w: (p.ttc ? 9000 : p.code ? 2000 : 0) + Math.min(area(p.b), 6000), far: p.ttc ? 2600 : p.code ? 2200 : 420, text: p.code || p.n, cls: p.ttc ? 'ttc' : p.code ? 'code' : 'minor' }))
     .concat(data.streets.map(([n, x, y]) => ({ x: x / 10, z: -y / 10, y: 0.5, w: 1500, far: 1500, text: n, cls: 'street' })));
@@ -7,14 +7,14 @@ export function createLabels(host, data, { THREE, camera }) {
   const full = items.filter(i => i.p?.code);
   let key = '';
   return function update(W, H, { from, to, walking, focus }) {
-    const m = camera.matrixWorld.elements, k = [m[12], m[13], m[14], m[8], m[9], W, H, from?.key, to?.key, walking].map(n => (typeof n === 'number' ? n.toFixed(2) : n)).join();
+    const m = camera.matrixWorld.elements, k = [m[12], m[13], m[14], m[8], m[9], W, H, land.look, from?.key, to?.key, walking].map(n => (typeof n === 'number' ? n.toFixed(2) : n)).join();
     if (k === key) return; key = k;
     for (const i of full) { const hot = i.p.key === from?.key || i.p.key === to?.key; if (hot !== i.hot) { i.hot = hot; i.e.classList.toggle('hot', hot); i.e.textContent = hot ? `${i.p.code}  ${i.p.n}` : i.text; i.wd = 0; } }
     const boxes = [], show = [];
     for (const i of items) {
-      const d = walking ? Math.hypot(i.x - focus.x, i.z - focus.z) : v.set(i.x, i.y, i.z).distanceTo(camera.position);
+      const d = walking ? Math.hypot(i.x - focus.x, i.z - focus.z) : v.set(i.x, (land.flat ? 0 : i.y) + land.at(i.x, -i.z), i.z).distanceTo(camera.position);
       if (d > (walking ? (i.cls === 'minor' ? 70 : 230) : i.far) && !i.hot) continue;
-      v.set(i.x, walking ? Math.min(i.y, 16) : i.y, i.z).project(camera);
+      v.set(i.x, (land.flat ? 0 : walking ? Math.min(i.y, 16) : i.y) + land.at(i.x, -i.z), i.z).project(camera);
       if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
       show.push([i, (v.x + 1) * W / 2, (1 - v.y) * H / 2, (i.hot ? 1e6 : i.w) - d * 4]);
     }

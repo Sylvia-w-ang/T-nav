@@ -34,19 +34,22 @@ export function createWorld(data, graph) {
 }
 
 export function createControls(canvas, S, world, on, { view: [vx, vy, vd], signal }) {
-  const { camera, me } = S, map = { x: vx, z: -vy, d: vd, yaw: -0.29, tilt: 0.92 }, goal = { ...map }, walk = { x: 0, z: 0, yaw: 0, pitch: 0.36, d: 15, face: 0, phase: 0, amt: 0, speed: STROLL, back: 0 };
-  const keys = new Set(), ptr = new Map(), stick = { x: 0, y: 0 }; let mode = 'map', moved = 0, pinch = null, grab = null, W = 1, H = 1, auto = null, spun = 0;
+  const { camera, me, land } = S, DOWN = Math.PI / 2 - 1e-4, map = { x: vx, z: -vy, d: vd, yaw: -0.29, tilt: 0.92 }, goal = { ...map }, walk = { x: 0, z: 0, yaw: 0, pitch: 0.36, d: 15, face: 0, phase: 0, amt: 0, speed: STROLL, back: 0 };
+  const keys = new Set(), ptr = new Map(), stick = { x: 0, y: 0 }; let mode = 'map', moved = 0, pinch = null, grab = null, W = 1, H = 1, auto = null, spun = 0, lift = 0, stood = null; // lift: height of the ground in view
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ray = new S.THREE.Raycaster(), ndc = new S.THREE.Vector2(), plane = new S.THREE.Plane(new S.THREE.Vector3(0, 1, 0), 0), hit = new S.THREE.Vector3();
   const aim = e => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); ray.setFromCamera(ndc, camera); };
-  const groundAt = e => { aim(e); return ray.ray.intersectPlane(plane, hit) && hit.distanceTo(camera.position) < 3500 ? hit.clone() : null; };
+  const groundAt = e => { // on hills, settle on the slope in a few rounds
+    aim(e); plane.constant = -lift; let ok = false; for (let i = 0; i < (land.hills ? 6 : 1); i++) { ok = ray.ray.intersectPlane(plane, hit); if (!ok) break; if (land.hills) plane.constant = -land.at(hit.x, -hit.z); }
+    return ok && hit.distanceTo(camera.position) < 3500 ? hit.clone() : null;
+  };
   const zoomAt = (e, f) => { const d = clamp(goal.d * f, 60, FAR), k = 1 - d / goal.d, p = groundAt(e); if (p) { goal.x += (p.x - goal.x) * k; goal.z += (p.z - goal.z) * k; } goal.d = d; };
   const bound = () => { goal.x = world.inX(goal.x); goal.z = -world.inY(-goal.z); };
 
   // Is the pointer on the walker? Distance on screen to the line from feet to hat.
   function onFigure(e) {
     if (mode !== 'walk') return false; const r = canvas.getBoundingClientRect(), g = me.group.position;
-    const at = h => { hit.set(g.x, h, g.z).project(camera); return [r.left + (hit.x + 1) * r.width / 2, r.top + (1 - hit.y) * r.height / 2]; }, a = at(0), b = at(2.3), tall = dist(a, b);
+    const at = h => { hit.set(g.x, h + g.y, g.z).project(camera); return [r.left + (hit.x + 1) * r.width / 2, r.top + (1 - hit.y) * r.height / 2]; }, a = at(0), b = at(2.3), tall = dist(a, b);
     const t = clamp((a[1] - e.clientY) / (a[1] - b[1] || 1), 0, 1), x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
     return Math.hypot(e.clientX - x, e.clientY - y) < Math.max(tall * 0.32, e.pointerType === 'touch' ? 30 : 16);
   }
@@ -55,15 +58,15 @@ export function createControls(canvas, S, world, on, { view: [vx, vy, vd], signa
     const p = ptr.get(e.pointerId); if (!p) { if (e.pointerType === 'mouse') { if (mode === 'map') on.hover(pick(e)); else canvas.classList.toggle('figure', onFigure(e)); } return; }
     const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
     if (grab) { // carry the walker; the camera waits until they are put down
-      if (e.pointerId === grab.id && moved > 6) { auto = null; const g = groundAt(e); if (g && Math.hypot(g.x - walk.x, g.z - walk.z) < 600) { grab.at = [g.x, -g.z]; me.group.position.set(g.x, 0.9, g.z); } }
+      if (e.pointerId === grab.id && moved > 6) { auto = null; const g = groundAt(e); if (g && Math.hypot(g.x - walk.x, g.z - walk.z) < 600) { grab.at = [g.x, -g.z]; me.group.position.set(g.x, g.y + 0.9, g.z); } }
       return;
     }
     if (ptr.size === 2) {
       const [a, b] = [...ptr.values()], now = { d: Math.hypot(a.x - b.x, a.y - b.y), t: Math.atan2(a.y - b.y, a.x - b.x) };
-      if (pinch) { const f = pinch.d / (now.d || 1); if (mode === 'map') { zoomAt({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }, f); goal.yaw += wrap(now.t - pinch.t); goal.tilt = clamp(goal.tilt + dy * 0.002, 0.45, 1.5); } else walk.d = clamp(walk.d * f, 5, 60); }
+      if (pinch) { const f = pinch.d / (now.d || 1); if (mode === 'map') { zoomAt({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }, f); goal.yaw += wrap(now.t - pinch.t); if (!land.flat) goal.tilt = clamp(goal.tilt + dy * 0.002, 0.45, 1.5); } else walk.d = clamp(walk.d * f, 5, 60); }
       pinch = now; moved = 99;
     } else if (mode === 'walk') { walk.yaw -= dx * 0.005; walk.pitch = clamp(walk.pitch + dy * 0.004, 0.08, 1.3); spun = 2.5; }
-    else if (e.buttons & 2 || e.shiftKey || e.ctrlKey) { goal.yaw -= dx * 0.005; goal.tilt = clamp(goal.tilt + dy * 0.004, 0.45, 1.5); }
+    else if (e.buttons & 2 || e.shiftKey || e.ctrlKey) { goal.yaw -= dx * 0.005; if (!land.flat) goal.tilt = clamp(goal.tilt + dy * 0.004, 0.45, 1.5); }
     else { const k = goal.d * 0.83 / H, c = Math.cos(goal.yaw), s = Math.sin(goal.yaw), v = dy / Math.sin(goal.tilt); goal.x -= (dx * c + v * s) * k; goal.z -= (v * c - dx * s) * k; bound(); }
   });
   const up = e => {
@@ -79,8 +82,9 @@ export function createControls(canvas, S, world, on, { view: [vx, vy, vd], signa
   const pick = e => march(e)?.b ?? -1;
   function spot(e) { const m = march(e); if (m) return [m.x, m.y]; const g = groundAt(e); return g && [g.x, -g.z]; }
   function march(e) {
-    aim(e); const o = ray.ray.origin, d = ray.ray.direction; if (d.y > -0.01) return null;
-    for (let t = Math.max((o.y - 90) / -d.y, 0), end = o.y / -d.y; t < end; t += 1.5) { const x = o.x + d.x * t, y = o.y + d.y * t, s = world.solid(x, -(o.z + d.z * t)); if (s && y <= s.hi / 10) return { b: s.b, x, y: -(o.z + d.z * t) }; }
+    if (land.flat) { const g = groundAt(e), s = g && world.solid(g.x, -g.z); return s ? { b: s.b, x: g.x, y: -g.z } : null; }
+    aim(e); const o = ray.ray.origin, d = ray.ray.direction; if (d.y > -0.01) return null; const far = groundAt(e); aim(e);
+    for (let t = Math.max((o.y - 90 - (land.hills ? 60 : 0)) / -d.y, 0), end = land.hills ? (far ? far.distanceTo(o) : 0) : o.y / -d.y; t < end; t += 1.5) { const x = o.x + d.x * t, y = o.y + d.y * t, s = world.solid(x, -(o.z + d.z * t)); if (s && y <= s.hi / 10 + land.at(x, -(o.z + d.z * t))) return { b: s.b, x, y: -(o.z + d.z * t) }; }
     return null;
   }
   const axis = () => [(keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x, (keys.has('KeyW') || keys.has('ArrowUp')) - (keys.has('KeyS') || keys.has('ArrowDown')) + stick.y];
@@ -90,18 +94,19 @@ export function createControls(canvas, S, world, on, { view: [vx, vy, vd], signa
     if (mode === 'map') {
       if (mag > 0.1) { const k = goal.d * 0.6 * dt, c = Math.cos(goal.yaw), s = Math.sin(goal.yaw); goal.x += (ax * c - ay * s) * k; goal.z += (-ay * c - ax * s) * k; bound(); }
       const k = still ? 1 : 1 - Math.exp(-dt * 9); for (const f of ['x', 'z', 'd', 'tilt', 'yaw']) map[f] += (goal[f] - map[f]) * k;
-      const h = Math.cos(map.tilt) * map.d; camera.position.set(map.x + Math.sin(map.yaw) * h, Math.sin(map.tilt) * map.d, map.z + Math.cos(map.yaw) * h); camera.lookAt(map.x, 0, map.z); S.scene.fog.near = map.d + 500; S.scene.fog.far = map.d + 2300;
+      const h = Math.cos(map.tilt) * map.d; lift += (land.at(map.x, -map.z) - lift) * (land.hills ? k : 1); camera.position.set(map.x + Math.sin(map.yaw) * h, lift + Math.sin(map.tilt) * map.d, map.z + Math.cos(map.yaw) * h); camera.lookAt(map.x, lift, map.z); S.scene.fog.near = map.d + 500; S.scene.fog.far = map.d + 2300;
       S.route && (on.wide(clamp(map.d * 0.0065, 1.3, 7)));
       return;
     }
-    if (grab?.at) { walk.phase += dt * 9; me.step(walk.phase, 0.5); me.group.position.y = 0.9; return; }
+    if (grab?.at) { walk.phase += dt * 9; return; }
+    if (land.flat) walk.yaw = 0; // the 2D map stays north up
     let speed = 0; spun = Math.max(0, spun - dt);
     if (auto) {
       if (mag > 0.1) { auto = null; on.auto(false); }
       else if (!auto.paused) {
         auto.at = Math.min(auto.at + Math.min(auto.v * walk.speed / STROLL, 150) * dt, auto.len); const p = pointAt(auto.pts, auto.at), q = pointAt(auto.pts, Math.min(auto.at + 7, auto.len));
         walk.x = p[0]; walk.z = -p[1]; if (dist(p, q) > 0.5) walk.face = Math.atan2(q[0] - p[0], -(q[1] - p[1])); speed = 7;
-        if (!ptr.size && !spun) walk.yaw += wrap(walk.face + Math.PI - walk.yaw) * (1 - Math.exp(-dt * 1.6));
+        if (!ptr.size && !spun && !land.flat) walk.yaw += wrap(walk.face + Math.PI - walk.yaw) * (1 - Math.exp(-dt * 1.6));
         if (auto.at >= auto.len) { auto = null; on.auto(false, true); }
       }
     } else if (mag > 0.1) {
@@ -113,17 +118,21 @@ export function createControls(canvas, S, world, on, { view: [vx, vy, vd], signa
     walk.amt += ((speed ? 1 : 0) - walk.amt) * Math.min(1, dt * 10); walk.phase += dt * Math.min(speed, 8) * 2.1;
     const g = me.group; g.position.x = walk.x; g.position.z = walk.z; g.rotation.y += wrap(walk.face - g.rotation.y) * Math.min(1, dt * 12); me.step(walk.phase, walk.amt);
     walk.back += ((auto ? 0 : Math.max(0, speed - 9) * 0.45) - walk.back) * Math.min(1, dt * 2.5); // pull back when moving fast
-    const D = walk.d + walk.back, h = Math.cos(walk.pitch) * D; camera.position.set(walk.x + Math.sin(walk.yaw) * h, 1.6 + Math.sin(walk.pitch) * D, walk.z + Math.cos(walk.yaw) * h); camera.lookAt(walk.x, 2.2, walk.z); S.scene.fog.near = 350; S.scene.fog.far = 1900; on.wide(0.95);
+    const foot = land.floor(walk.x, -walk.z); stood = stood === null || Math.abs(foot - stood) > 6 ? foot : stood + (foot - stood) * Math.min(1, dt * 8); lift = walk.y = stood; g.position.y += stood;
+    if (land.flat) { const D = clamp(walk.d * 11, 70, 660) + walk.back * 6; me.dot.scale.setScalar(D * 0.014); g.position.y = 0; camera.position.set(walk.x, D, walk.z + D * 1e-4); camera.lookAt(walk.x, 0, walk.z); S.scene.fog.near = 900; S.scene.fog.far = 2600; on.wide(clamp(D * 0.0065, 1.3, 7)); return; }
+    const D = walk.d + walk.back, h = Math.cos(walk.pitch) * D, cx = walk.x + Math.sin(walk.yaw) * h, cz = walk.z + Math.cos(walk.yaw) * h; camera.position.set(cx, Math.max(stood + 1.6 + Math.sin(walk.pitch) * D, land.at(cx, -cz) + 1), cz); camera.lookAt(walk.x, stood + 2.2, walk.z); S.scene.fog.near = 350; S.scene.fog.far = 1900; on.wide(0.95);
   }
   return {
     step, spot, walk, map, goal, stick, get mode() { return mode; }, get auto() { return auto; },
-    setMode(m) { if (m === mode) return; if (m === 'map') { Object.assign(goal, { x: walk.x, z: walk.z, d: 420, yaw: wrap(walk.yaw), tilt: 1 }); Object.assign(map, goal, { d: 60 }); auto = null; on.auto(false); } mode = m; me.group.visible = m === 'walk'; },
+    setMode(m) { if (m === mode) return; if (m === 'map') { Object.assign(goal, { x: walk.x, z: walk.z, d: 420, yaw: land.flat ? 0 : wrap(walk.yaw), tilt: land.flat ? DOWN : 1 }); Object.assign(map, goal, { d: 60 }); auto = null; on.auto(false); } mode = m; me.group.visible = m === 'walk'; },
+    /** Call after the look changed: 2D looks straight down with north up. */
+    relook() { if (land.flat) { goal.tilt = DOWN; goal.yaw = map.yaw = 0; } else if (goal.tilt > 1.5) { goal.tilt = 0.92; goal.yaw = -0.29; walk.yaw = walk.face + Math.PI; } stood = null; },
     place(x, y, face) { walk.x = x; walk.z = -y; if (face !== undefined) { walk.face = face; walk.yaw = face + Math.PI; me.group.rotation.y = face; } },
     play(pts, len, v) { auto = { pts, len, v, at: 0, paused: false }; spun = 0; const p = pts[0], q = pointAt(pts, 8); this.place(p[0], p[1], Math.atan2(q[0] - p[0], -(q[1] - p[1]))); },
     stop() { auto = null; },
     resize(w, h) { W = w; H = h; },
     fit(pts, pad) { // frame a route in the free part of the screen
-      const yaw = -0.29, tilt = 1.08, c = Math.cos(yaw), s = Math.sin(yaw), R = pts.map(p => p[0] * c + p[1] * s), F = pts.map(p => p[0] * s - p[1] * c); // screen-right and screen-down on the ground
+      const yaw = land.flat ? 0 : -0.29, tilt = land.flat ? DOWN : 1.08, c = Math.cos(yaw), s = Math.sin(yaw), R = pts.map(p => p[0] * c + p[1] * s), F = pts.map(p => p[0] * s - p[1] * c); // screen-right and screen-down on the ground
       const r0 = Math.min(...R), r1 = Math.max(...R), f0 = Math.min(...F), f1 = Math.max(...F), fw = Math.max(W - pad.l - pad.r - 70, 180), fh = Math.max(H - pad.t - pad.b - 80, 140);
       const m = clamp(Math.max((r1 - r0) / fw, (f1 - f0) * Math.sin(tilt) / fh) * 1.12, 0.2, 4), r = (r0 + r1) / 2 + (pad.r - pad.l) / 2 * m, f = (f0 + f1) / 2 + (pad.b - pad.t) / 2 * m / Math.sin(tilt);
       Object.assign(goal, { yaw, tilt, d: clamp(m * H / 0.83, 160, FAR), x: r * c + f * s, z: f * c - r * s });

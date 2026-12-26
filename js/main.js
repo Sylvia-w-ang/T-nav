@@ -10,7 +10,7 @@ const nice = m => (m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(5, Math.
 // ---- which campus ----
 const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
 const clearHash = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ } };
-let campuses, app = null, fix = null, turn = 0, chosen = false;
+let look = store('look') === '2d' ? '2d' : '3d', campuses, app = null, tokens = {}, fix = null, turn = 0, chosen = false;
 
 async function json(url, onBytes) {
   const r = await fetch(url); if (!r.ok) throw Error(r.status);
@@ -33,7 +33,7 @@ function parse(raw) { const [, id, rest] = raw.match(/^(?:(stg|utm|utsc)(?:-|$))
 const pol = document.permissionsPolicy || document.featurePolicy, canLocate = !!navigator.geolocation && isSecureContext && (pol ? pol.allowsFeature('geolocation') : window.top === window);
 
 async function boot() {
-  campuses = await json('data/campuses.json');
+  [campuses, tokens] = await Promise.all([json('data/campuses.json'), json('data/realistic.json').catch(() => ({}))]);
   $('campus').append(...Object.entries(campuses).map(([id, c]) => { const b = el('button', '', c.name); b.dataset.c = id; b.onclick = () => { if (b.getAttribute('aria-pressed') !== 'true') { chosen = true; open(id); } }; return b; }));
   const reload = performance.getEntriesByType('navigation')[0]?.type === 'reload', read = () => { const h = parse(decodeURIComponent(location.hash.slice(1))); if (location.hash) clearHash(); return h; };
   const link = read(), first = reload ? null : link, last = store('campus'); chosen = !!first;
@@ -79,7 +79,7 @@ function start(data, cfg, link) {
   }
   const faceAlong = (pts, d) => { const p = pointAt(pts, d), q = pointAt(pts, d + 8); return Math.atan2(q[0] - p[0], -(q[1] - p[1])); };
   const phone = () => innerWidth <= 760;
-  function frame() { C.fit(st.route.pts, phone() ? { l: 20, r: 20, t: $('panel').offsetHeight + 80, b: $('card').offsetHeight + 60 } : { l: 385, r: 80, t: 80, b: 60 }); }
+  function frame() { C.fit(st.route.pts, phone() ? { l: 20, r: 20, t: $('panel').offsetHeight + $('bar').offsetHeight + 30, b: $('card').offsetHeight + 60 } : { l: 385, r: 80, t: 80, b: 60 }); }
 
   function paint() {
     const c = $('card'); c.replaceChildren(); c.hidden = false; const short = c.classList.contains('short');
@@ -105,11 +105,11 @@ function start(data, cfg, link) {
     else c.hidden = true;
     sizes();
   }
-  function sizes() { const s = document.documentElement.style; s.setProperty('--panel-h', $('panel').offsetHeight + 'px'); s.setProperty('--card-h', ($('card').hidden ? 0 : $('card').offsetHeight) + 'px'); }
+  function sizes() { const s = document.documentElement.style; s.setProperty('--bar-h', $('bar').offsetHeight + 'px'); s.setProperty('--panel-h', $('panel').offsetHeight + 'px'); s.setProperty('--card-h', ($('card').hidden ? 0 : $('card').offsetHeight) + 'px'); }
 
   // ---- drop the walker anywhere ----
   let arming = false;
-  const hintText = m => (arming ? 'Click the spot where you want to stand. Esc to cancel.' : m === 'map' ? 'Drag to move, scroll to zoom, right-drag to turn. Click a building.' : 'W A S D to walk, Shift to run, [ and ] for speed, drag to look.');
+  const hintText = m => (arming ? 'Click the spot where you want to stand. Esc to cancel.' : m === 'map' ? 'Drag to move, scroll to zoom, right-drag to turn. Click a building.' : 'W A S D to walk, Shift to run, [ and ] for speed' + (look === '2d' ? '.' : ', drag to look.'));
   function arm(on) { arming = on; body.classList.toggle('arming', on); $('drop').setAttribute('aria-pressed', on); $('hint').textContent = hintText(C.mode); if (on) say('Pick a spot on the map', 'You will be dropped there to walk around'); else if (!st.nav) $('banner').hidden = true; }
   function say(a, b) { $('banner').hidden = false; $('banner').children[0].textContent = a; $('banner').children[1].textContent = b; $('banner').querySelector('b').style.width = 0; }
   function dropAt([x, y], face = C.map.yaw + Math.PI) {
@@ -143,7 +143,7 @@ function start(data, cfg, link) {
   // ---- views ----
   function view(m) {
     if (arming && m === 'walk') arm(false);
-    C.setMode(m); body.className = m; shared.uCut.value = m === 'walk' ? 1 : 0; $('v-map').setAttribute('aria-pressed', m === 'map'); $('v-walk').setAttribute('aria-pressed', m === 'walk');
+    C.setMode(m); body.className = m; shared.uCut.value = m === 'walk' && look !== '2d' ? 1 : 0; $('v-map').setAttribute('aria-pressed', m === 'map'); $('v-walk').setAttribute('aria-pressed', m === 'walk');
     if (m === 'map') { $('banner').hidden = true; st.resume = st.nav; st.nav = false; if (st.route) frame(); } shared.uHover.value = -9;
     $('hint').textContent = hintText(m); sizes();
   }
@@ -216,6 +216,32 @@ function start(data, cfg, link) {
   }, { signal });
 
   // ---- touch joystick ----
+  // ---- 2D, 3D and realistic ----
+  let real = null, asking = 0;
+  const token = () => tokens.cesiumToken || store('ion') || '';
+  function wear(l) {
+    look = l; if (l !== 'real') store('look', l); // realistic is never reopened by itself: each opening counts against the free monthly allowance
+    real?.show(l === 'real'); S.setLook(l, l === 'real' ? real : null); C.relook(); body.dataset.look = l; for (const b of $('looks').children) b.setAttribute('aria-pressed', b.dataset.look === l);
+    shared.uCut.value = C.mode === 'walk' && l !== '2d' ? 1 : 0; $('tiles').hidden = l !== 'real'; if (st.route && C.mode === 'map') frame(); $('hint').textContent = hintText(C.mode); sizes();
+  }
+  async function choose(l) {
+    const mine = ++asking; if (l !== 'real') return wear(l); if (real) return wear(l);
+    if (window.top !== window) { note('The realistic view only works on the website, not in this preview.'); return wear(look === 'real' ? '3d' : look); }
+    if (!token()) { $('setup').showModal(); if (look === 'real') wear('3d'); return; }
+    note('Loading the realistic view');
+    try {
+      const [mod, hills] = await Promise.all([import('./realistic.js'), json(`data/${data.id}-hills.json`)]); if (closed || mine !== asking) return;
+      const samples = graph.edges.filter(e => e.kind < 2 || e.kind === KIND.street).flatMap(e => e.pts).filter(p => !world.solid(...p));
+      const view = mod.createRealistic(S, cfg, hills, token(), samples, {
+        focus: () => (C.mode === 'walk' ? C.walk : C.goal), moved: () => S.relay(), ready: () => { if (!st.nav) $('banner').hidden = true; },
+        failed: e => { console.warn('realistic view:', e?.message); real?.dispose(); real = null; store('ion', ''); if (closed) return; if (look === 'real') wear('3d'); note('The realistic view did not load. The Cesium token may be wrong or the free monthly allowance used up.'); },
+      });
+      real = view; wear('real');
+    } catch (e) { console.warn(e); if (!closed && mine === asking) { if (look === 'real') wear('3d'); note('The realistic view did not load. Check your connection.'); } }
+  }
+  for (const b of $('looks').children) b.onclick = () => choose(b.dataset.look);
+  $('setup').querySelector('form').onsubmit = e => { if (e.submitter?.value !== 'try') return; const v = $('ion').value.trim(); if (!v) { e.preventDefault(); $('ion').focus(); return; } store('ion', v); choose('real'); };
+
   const sk = $('stick'), nub = sk.firstElementChild; let sid = null; const move = e => { const r = sk.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / 45, y = (e.clientY - r.top - r.height / 2) / 45; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } C.stick.x = x; C.stick.y = -y; C.stick.run = l > 1.25; nub.style.transform = `translate(${x * 34}px,${y * 34}px)`; };
   sk.onpointerdown = e => { sid = e.pointerId; sk.setPointerCapture(sid); move(e); }; sk.onpointermove = e => { if (e.pointerId === sid) move(e); }; sk.onpointerup = sk.onpointercancel = () => { sid = null; C.stick.x = C.stick.y = 0; nub.style.transform = ''; };
 
@@ -246,29 +272,30 @@ function start(data, cfg, link) {
   function note(t) { $('banner').hidden = false; $('banner').children[0].textContent = t; $('banner').children[1].textContent = ''; setTimeout(() => { if (!st.nav && !closed) $('banner').hidden = true; }, 4000); }
 
   // ---- frame loop ----
-  let W = 0, H = 0, t0 = performance.now(), slow = 0, ratio = Math.min(devicePixelRatio, 2); const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let W = 0, H = 0, t0 = performance.now(), slow = 0, told = 0, ratio = Math.min(devicePixelRatio, 2); const still = matchMedia('(prefers-reduced-motion: reduce)');
   function resize() { const w = innerWidth, h = innerHeight; if (!w || !h) return; W = w; H = h; S.renderer.setPixelRatio(ratio); S.renderer.setSize(W, H, false); S.camera.aspect = W / H; S.camera.updateProjectionMatrix(); C.resize(W, H); sizes(); }
   addEventListener('resize', () => { resize(); if (st.route && C.mode === 'map') frame(); }, { signal }); resize();
   const v = new S.THREE.Vector3();
   function person() { // the walker's pin on the map
-    v.set(C.walk.x, 0, C.walk.z).project(S.camera); $('person').style.translate = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 ? `${(v.x + 1) * W / 2}px ${(1 - v.y) * H / 2}px` : '-999px 0';
+    v.set(C.walk.x, S.land.at(C.walk.x, -C.walk.z), C.walk.z).project(S.camera); $('person').style.translate = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 ? `${(v.x + 1) * W / 2}px ${(1 - v.y) * H / 2}px` : '-999px 0';
   }
   function tick(now) {
     if (closed) return;
-    const dt = Math.min((now - t0) / 1000, 0.1); t0 = now; C.step(dt); shared.uMe.value.set(C.walk.x, 1.5, C.walk.z); if (!still.matches) shared.uTime.value = now / 1000 % 1000;
+    const dt = Math.min((now - t0) / 1000, 0.1); t0 = now; C.step(dt); shared.uMe.value.set(C.walk.x, 1.5 + (C.walk.y || 0), C.walk.z); for (const p of S.pins) if (p.visible) p.position.y = 0.4 + S.land.at(p.position.x, -p.position.z); if (!still.matches) shared.uTime.value = now / 1000 % 1000;
     if (st.nav && now - last > 120) { last = now; banner(); }
-    S.camera.updateMatrixWorld(); if (C.mode === 'map') person(); labels(W, H, { from: st.from, to: st.to, walking: C.mode === 'walk', focus: C.walk }); $('needle').style.rotate = C.map.yaw + 'rad';
+    S.camera.updateMatrixWorld(); if (C.mode === 'map') person(); labels(W, H, { from: st.from, to: st.to, walking: C.mode === 'walk' && look !== '2d', focus: C.walk }); $('needle').style.rotate = C.map.yaw + 'rad';
+    if (look === 'real' && real) { real.update(); if (now - told > 1000) { told = now; $('tiles').querySelector('span').textContent = real?.credit() || ''; } }
     S.renderer.render(S.scene, S.camera);
     slow = dt > 0.045 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); slow = 0; resize(); } // keep weak phones smooth
     requestAnimationFrame(tick);
   }
   if (phone()) $('card').classList.add('short');
   C.place(...world.openSpot(...cfg.stand), Math.PI); // somewhere central, until someone moves them
-  view('map'); readLink(link); Object.assign(C.map, C.goal); paint();
+  const want = look; wear(want === '2d' ? '2d' : '3d'); view('map'); readLink(link); if (want === 'real') choose('real'); Object.assign(C.map, C.goal); paint();
   requestAnimationFrame(tick); $('boot').classList.add('off'); document.fonts?.ready.then(sizes);
-  window.campus = { C, S, st, view, play, data }; // handy in the console, and used by the browser check
+  window.campus = { C, S, st, view, play, data, choose, get look() { return look; }, get real() { return real; } }; // handy in the console, and used by the browser check
   return {
     locate, busy: () => !!(st.from || st.to || st.placed || field),
-    close() { closed = true; over.abort(); C.stop(); closeList(); if (watch !== null) navigator.geolocation.clearWatch(watch); S.renderer.dispose(); S.renderer.forceContextLoss(); },
+    close() { closed = true; over.abort(); C.stop(); closeList(); real?.dispose(); if (watch !== null) navigator.geolocation.clearWatch(watch); S.renderer.dispose(); S.renderer.forceContextLoss(); },
   };
 }

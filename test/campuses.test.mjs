@@ -21,3 +21,11 @@ for (const [id, hub, tries] of [['utm', 'IB', { dv: 'DV', 'mn 1210': 'MN', cct: 
     assert.ok(!w.solid(...w.openSpot(...campuses[id].stand)));
   });
 }
+
+test('height grids cover every campus and start from zero at its origin', async () => {
+  const src = readFileSync(new URL('../js/realistic.js', import.meta.url), 'utf8').match(/export (function createHills[\s\S]*?\n})/)[1], createHills = new Function(src + '; return createHills;')(); // the rest of the file needs a browser
+  for (const [id, c] of Object.entries(campuses)) {
+    const h = read(id + '-hills'), at = createHills(h); assert.equal(h.z.length, h.w * h.h); assert.ok(Math.abs(at(0, 0)) < 1.5, `${id} ${at(0, 0)}`);
+    assert.ok(h.x0 < c.core[0] && h.y0 < c.core[1] && h.x0 + (h.w - 1) * h.step > c.core[2] && h.y0 + (h.h - 1) * h.step > c.core[3]); for (const [x, y] of [[-9e3, 9e3], [9e3, -9e3]]) assert.ok(Number.isFinite(at(x, y)));
+  }
+});

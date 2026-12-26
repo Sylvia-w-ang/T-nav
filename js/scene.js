@@ -6,7 +6,7 @@ const PALE = ['#e4dfd3', '#dcd6c9', '#e8e4da', '#d8d5cd'], STONE = ['#c7a27f', '
 const GROUND = { grass: '#a9c67c', bed: '#8db36b', parking: '#c3bfb6', pitch: '#7fb489', plaza: '#ddd2bd', water: '#7fb6cf', road: '#8f9296', tram: '#6d7075', foot: '#eadfc9', cross: '#f7f3ea' };
 export const shared = { uFrom: { value: -9 }, uTo: { value: -9 }, uHover: { value: -9 }, uMe: { value: new THREE.Vector3() }, uCut: { value: 0 }, uTime: { value: 0 }, uWide: { value: 1 } };
 
-const CUT_V = 'varying vec3 vW;', CUT_F = `varying vec3 vW; uniform vec3 uMe; uniform float uCut;
+export const CUT_V = 'varying vec3 vW;', CUT_F = `varying vec3 vW; uniform vec3 uMe; uniform float uCut;
 void cutaway(){ if(uCut<.5) return; vec3 d=cameraPosition-uMe; float L=length(d), t=dot(vW-uMe,d)/(L*L);
   if(t>.0&&t<1.){ float r=length(vW-uMe-d*t); if(r<1.6+min(t*L*.32,7.)) discard; } }`;
 
@@ -21,14 +21,25 @@ export function createScene(canvas, data) {
   const cap = renderer.capabilities.maxTextureSize; sun.shadow.mapSize.set(Math.min(4096, cap), Math.min(4096, cap)); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6; sun.shadow.radius = 2;
   scene.add(sun);
 
-  ground(scene, data.ground);
-  const city = buildings(scene, data);
-  trees(scene, data.trees);
-  const route = routeRibbon(scene), me = avatar(scene), links = linkLines(scene);
+  // land: how high the ground is and how things are drawn. 2D and 3D are flat; the realistic view brings real hills.
+  const land = { look: '3d', flat: false, hills: false, at: () => 0, floor: () => 0 };
+  const drawn = new THREE.Group(), tall = new THREE.Group(), plan = footprints(data); plan.visible = false; scene.add(drawn); drawn.add(tall, plan);
+  ground(drawn, data.ground);
+  const city = buildings(tall, data);
+  trees(tall, data.trees);
+  const route = routeRibbon(scene, land), me = avatar(scene), links = linkLines(scene, land);
   const pins = [pin('#ffffff', '#1b3a6b'), pin('#1557ff', '#ffffff'), pin('#ffffff', '#d8432b')]; // start, end, live location
   pins.forEach(p => scene.add(p));
   renderer.shadowMap.needsUpdate = true;
-  return { THREE, renderer, scene, camera, city, route, me, links, pins };
+  /** look: '2d', '3d' or 'real'. real: the object from realistic.js, for that look. */
+  function setLook(look, real) {
+    Object.assign(land, { look, flat: look === '2d', hills: look === 'real', at: real ? real.at : () => 0, floor: real ? real.floor : () => 0 });
+    drawn.visible = look !== 'real'; tall.visible = look === '3d'; plan.visible = look === '2d'; sun.castShadow = look === '3d'; renderer.shadowMap.needsUpdate = true;
+    me.flat(land.flat); relay();
+  }
+  /** Lay the route and link lines on the ground again after it changed. */
+  const relay = () => { route.redo(); links.redo(); };
+  return { THREE, renderer, scene, camera, city, route, me, links, pins, land, setLook, relay };
 }
 
 const ring = (a) => { const o = []; for (let i = 0; i < a.length; i += 2) o.push(new THREE.Vector2(a[i] / 10, a[i + 1] / 10)); return o; };
@@ -48,6 +59,27 @@ function ground(scene, layers) {
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: GROUND[k], depthWrite: false, side: THREE.DoubleSide }));
     m.renderOrder = -40 + n; m.receiveShadow = true; scene.add(m);
   });
+}
+
+// The 2D map's buildings: flat shapes with a darker edge, lit up like the 3D ones when picked.
+function footprints(data) {
+  const pos = [], col = [], bid = [], edge = [], c = new THREE.Color(), white = new THREE.Color('#ffffff'), g = new THREE.Group();
+  for (const s of data.solids) {
+    if (s.lo > 22) continue; const core = data.buildings[s.b].core, rs = s.r.map(ring), all = rs.flat(); c.set(core ? s.c || STONE[(s.b * 7) % STONE.length] : '#cbc6ba'); if (core) c.lerp(white, 0.12);
+    for (const t of THREE.ShapeUtils.triangulateShape(rs[0], rs.slice(1))) for (const i of t) { pos.push(all[i].x, 0, -all[i].y); col.push(c.r, c.g, c.b); bid.push(s.b); }
+    const w = core ? 0.9 : 0.6;
+    for (const r of rs) for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length], L = p.distanceTo(q); if (L < 0.05) continue; const ux = (q.x - p.x) / L * w, uy = (q.y - p.y) / L * w, k = (x, y) => [x, 0, -y], A = k(p.x - ux - uy, p.y - uy + ux), B = k(q.x + ux - uy, q.y + uy + ux), C = k(q.x + ux + uy, q.y + uy - ux), D = k(p.x - ux + uy, p.y - uy - ux); edge.push(...A, ...B, ...C, ...A, ...C, ...D); }
+  }
+  const e = new THREE.BufferGeometry(); e.setAttribute('position', new THREE.Float32BufferAttribute(edge, 3));
+  const rim = new THREE.Mesh(e, new THREE.MeshBasicMaterial({ color: '#7d7263', depthWrite: false, side: THREE.DoubleSide })); rim.renderOrder = -6;
+  const f = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['color', col, 3], ['bid', bid, 1]]) f.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide });
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, shared); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float bid; varying float vB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB=bid;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vB; uniform float uFrom,uTo,uHover;').replace('#include <color_fragment>', `#include <color_fragment>
+      if(abs(vB-uTo)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.30,1.),.6); else if(abs(vB-uFrom)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.55,1.),.5); else if(abs(vB-uHover)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.),.4);`);
+  };
+  const fill = new THREE.Mesh(f, mat); fill.renderOrder = -5; g.add(rim, fill); return g;
 }
 
 function buildings(scene, data) {
@@ -117,14 +149,15 @@ function trees(scene, t) {
   crown.castShadow = true; crown.receiveShadow = true; scene.add(crown, trunk);
 }
 
-function ribbonGeometry(pts) {
+function ribbonGeometry(pts, land) {
+  if (land.hills) pts = pts.flatMap((p, i) => { const q = pts[i + 1]; if (!q) return [p]; const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 8) || 1; return Array.from({ length: n }, (_, k) => [p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]); });
   const pos = [], side = [], u = [], idx = []; let L = 0;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[Math.max(i - 1, 0)], p = pts[i], b = pts[Math.min(i + 1, pts.length - 1)];
     const n1 = unit(p[1] - a[1], a[0] - p[0]), n2 = unit(b[1] - p[1], p[0] - b[0]), n = i === 0 ? n2 : i === pts.length - 1 ? n1 : unit(n1[0] + n2[0], n1[1] + n2[1]);
     const k = i && i < pts.length - 1 ? Math.min(1 / Math.max(n[0] * n1[0] + n[1] * n1[1], 0.5), 1.8) : 1;
     if (i) L += Math.hypot(p[0] - a[0], p[1] - a[1]);
-    for (const s of [-1, 1]) { pos.push(p[0], 0.3, -p[1]); side.push(n[0] * s * k, s, -n[1] * s * k); u.push(L); }
+    for (const s of [-1, 1]) { pos.push(p[0], 0.3 + land.at(p[0], p[1]), -p[1]); side.push(n[0] * s * k, s, -n[1] * s * k); u.push(L); }
     if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('side', new THREE.Float32BufferAttribute(side, 3)); g.setAttribute('u', new THREE.Float32BufferAttribute(u, 1)); g.setIndex(idx);
@@ -132,7 +165,7 @@ function ribbonGeometry(pts) {
 }
 const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
 
-function routeRibbon(scene) {
+function routeRibbon(scene, land) {
   const make = (alpha, depthTest) => new THREE.ShaderMaterial({
     uniforms: { ...shared, uA: { value: alpha } }, transparent: true, depthTest, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: 'attribute vec3 side; attribute float u; varying float vS,vU; uniform float uWide; void main(){ vS=side.y; vU=u; gl_Position=projectionMatrix*viewMatrix*vec4(position+vec3(side.x,0.,side.z)*uWide,1.); }',
@@ -142,13 +175,17 @@ function routeRibbon(scene) {
   const group = new THREE.Group(); group.visible = false; scene.add(group);
   const ghost = new THREE.Mesh(new THREE.BufferGeometry(), make(0.42, false)), solid = new THREE.Mesh(new THREE.BufferGeometry(), make(1, true));
   ghost.renderOrder = 20; solid.renderOrder = 21; group.add(ghost, solid); ghost.frustumCulled = solid.frustumCulled = false;
-  return { set(pts) { group.visible = !!pts && pts.length > 1; if (group.visible) { solid.geometry.dispose(); solid.geometry = ghost.geometry = ribbonGeometry(pts); } } };
+  let now = null;
+  return {
+    set(pts) { now = pts; group.visible = !!pts && pts.length > 1; ghost.material.uniforms.uA.value = land.hills ? 0.85 : 0.42; if (group.visible) { solid.geometry.dispose(); solid.geometry = ghost.geometry = ribbonGeometry(pts, land); } },
+    redo() { this.set(now); },
+  };
 }
 
-function linkLines(scene) {
-  const group = new THREE.Group(); group.visible = false; scene.add(group);
+function linkLines(scene, land) {
+  let mine = null; const group = new THREE.Group(); group.visible = false; scene.add(group);
   const add = (pts, color, w, dashed) => {
-    const m = new THREE.Mesh(ribbonGeometry(pts), new THREE.ShaderMaterial({
+    const m = new THREE.Mesh(ribbonGeometry(pts, land), new THREE.ShaderMaterial({
       uniforms: { uC: { value: new THREE.Color(color) }, uW: { value: w }, uD: { value: +dashed } }, transparent: true, depthTest: false, side: THREE.DoubleSide,
       vertexShader: 'attribute vec3 side; attribute float u; varying float vU; uniform float uW; void main(){ vU=u; gl_Position=projectionMatrix*viewMatrix*vec4(position+vec3(side.x,0.,side.z)*uW,1.); }',
       fragmentShader: 'varying float vU; uniform vec3 uC; uniform float uD; void main(){ if(uD>.5&&fract(vU/7.)>.6) discard; gl_FragColor=vec4(uC,.92); }' }));
@@ -156,7 +193,8 @@ function linkLines(scene) {
   };
   return {
     group,
-    fill(edges, hubs) { for (const e of edges) { if (e.kind === KIND.link) { if (/^(in|hall):/.test(e.name)) { if (!hubs.has(e.a) && !hubs.has(e.b)) add(e.pts, '#0a7d74', 1.7, false); } else add(e.pts, '#c2187a', 2.4, !!(e.flags & UNCONFIRMED)); } else if (e.flags & COVERED) add(e.pts, '#0a7d74', 1.7, false); } },
+    redo() { if (!mine) return; for (const m of group.children) { m.geometry.dispose(); m.material.dispose(); } group.clear(); this.fill(...mine); },
+    fill(edges, hubs) { mine = [edges, hubs]; for (const e of edges) { if (e.kind === KIND.link) { if (/^(in|hall):/.test(e.name)) { if (!hubs.has(e.a) && !hubs.has(e.b)) add(e.pts, '#0a7d74', 1.7, false); } else add(e.pts, '#c2187a', 2.4, !!(e.flags & UNCONFIRMED)); } else if (e.flags & COVERED) add(e.pts, '#0a7d74', 1.7, false); } },
   };
 }
 
@@ -177,5 +215,9 @@ function avatar(scene) {
   const sh = new THREE.Mesh(new THREE.CircleGeometry(0.5, 20).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: 0.28, depthWrite: false })); sh.position.y = 0.05; sh.renderOrder = 22; g.add(sh);
   g.traverse(o => { if (o.isMesh && o !== sh) o.renderOrder = 23; });
   g.visible = false; g.scale.setScalar(1.15); scene.add(g);
-  return { group: g, step(phase, amt) { const s = Math.sin(phase) * 0.75 * amt; L[0].rotation.x = s; L[1].rotation.x = -s; L[2].rotation.x = -s * 0.8; L[3].rotation.x = s * 0.8; g.position.y = Math.abs(Math.cos(phase)) * 0.06 * amt; } };
+  // Seen from straight above, on the 2D map, the figure becomes a dot with a pointer.
+  const body = [...g.children], dot = new THREE.Group(), top = (geo, c, n) => { const m = new THREE.Mesh(geo.rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, depthTest: false })); m.renderOrder = 30 + n; dot.add(m); };
+  const tip = r => new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-r * 0.62, -r * 0.5), new THREE.Vector2(r * 0.62, -r * 0.5), new THREE.Vector2(0, -r * 1.75)]));
+  top(tip(1.18), '#ffffff', 0); top(new THREE.CircleGeometry(1.18, 32), '#ffffff', 1); top(tip(0.98), '#12305c', 2); top(new THREE.CircleGeometry(0.98, 32), '#12305c', 3); top(new THREE.CircleGeometry(0.55, 24), '#ffb81c', 4); dot.visible = false; g.add(dot);
+  return { group: g, dot, flat(on) { for (const m of body) m.visible = !on; dot.visible = on; }, step(phase, amt) { const s = Math.sin(phase) * 0.75 * amt; L[0].rotation.x = s; L[1].rotation.x = -s; L[2].rotation.x = -s * 0.8; L[3].rotation.x = s * 0.8; g.position.y = Math.abs(Math.cos(phase)) * 0.06 * amt; } };
 }
