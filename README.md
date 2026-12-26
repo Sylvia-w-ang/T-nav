@@ -1,4 +1,4 @@
-# T-nav: U of T campus walk
+# T-nav: U of T campus navigation
 
 A 3D walking map of the University of Toronto's three campuses: St. George, Mississauga and Scarborough.
 Search for a building, get a walking route, then fly along it or walk it yourself.
