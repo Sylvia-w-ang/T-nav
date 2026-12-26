@@ -18,7 +18,8 @@ Live location needs HTTPS (or localhost).
 - Search by code (`BA`), name, nickname (`con hall`), address or room (`SS 2117`)
 - Three route types: shortest, more indoors, fewest steps
 - **Show me** flies the route; **Walk it** lets you walk it (WASD, Shift, or a touch joystick)
-- **Drop the walker** anywhere: drag the yellow person onto the map, or tap it and then tap a spot
+- **Drop the walker** anywhere: drag the yellow person on the map, or pick up the figure in walk view.
+  The toolbar button does the same, or tap it and then tap a spot
 - **Speed** slider in walk view, 5 to 216 km/h; Shift goes faster still
 - **Indoor links** shows tunnels, bridges and covered passages
 - Shareable links: `#BA-to-SS-room-2117`, `#WB-to-MS-covered`, `#OI-to-GB-stepfree`, `#UC`

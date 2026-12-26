@@ -34,7 +34,7 @@ export function createWorld(data, graph) {
 
 export function createControls(canvas, S, world, on) {
   const { camera, me } = S, map = { x: 0, z: 40, d: 980, yaw: -0.29, tilt: 0.92 }, goal = { ...map }, walk = { x: 0, z: 0, yaw: 0, pitch: 0.36, d: 15, face: 0, phase: 0, amt: 0, speed: STROLL, back: 0 };
-  const keys = new Set(), ptr = new Map(), stick = { x: 0, y: 0 }; let mode = 'map', moved = 0, pinch = null, W = 1, H = 1, auto = null, spun = 0;
+  const keys = new Set(), ptr = new Map(), stick = { x: 0, y: 0 }; let mode = 'map', moved = 0, pinch = null, grab = null, W = 1, H = 1, auto = null, spun = 0;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ray = new S.THREE.Raycaster(), ndc = new S.THREE.Vector2(), plane = new S.THREE.Plane(new S.THREE.Vector3(0, 1, 0), 0), hit = new S.THREE.Vector3();
   const aim = e => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); ray.setFromCamera(ndc, camera); };
@@ -42,10 +42,21 @@ export function createControls(canvas, S, world, on) {
   const zoomAt = (e, f) => { const d = clamp(goal.d * f, 60, FAR), k = 1 - d / goal.d, p = groundAt(e); if (p) { goal.x += (p.x - goal.x) * k; goal.z += (p.z - goal.z) * k; } goal.d = d; };
   const bound = () => { goal.x = clamp(goal.x, -900, 900); goal.z = clamp(goal.z, -950, 950); };
 
-  canvas.addEventListener('pointerdown', e => { canvas.focus({ preventScroll: true }); canvas.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptr.size === 1) moved = 0; pinch = null; });
+  // Is the pointer on the walker? Distance on screen to the line from feet to hat.
+  function onFigure(e) {
+    if (mode !== 'walk') return false; const r = canvas.getBoundingClientRect(), g = me.group.position;
+    const at = h => { hit.set(g.x, h, g.z).project(camera); return [r.left + (hit.x + 1) * r.width / 2, r.top + (1 - hit.y) * r.height / 2]; }, a = at(0), b = at(2.3), tall = dist(a, b);
+    const t = clamp((a[1] - e.clientY) / (a[1] - b[1] || 1), 0, 1), x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
+    return Math.hypot(e.clientX - x, e.clientY - y) < Math.max(tall * 0.32, e.pointerType === 'touch' ? 30 : 16);
+  }
+  canvas.addEventListener('pointerdown', e => { canvas.focus({ preventScroll: true }); canvas.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptr.size === 1) { moved = 0; if (onFigure(e)) grab = { id: e.pointerId, at: null }; } pinch = null; canvas.classList.toggle('held', !!grab); });
   canvas.addEventListener('pointermove', e => {
-    const p = ptr.get(e.pointerId); if (!p) { if (e.pointerType === 'mouse' && mode === 'map') on.hover(pick(e)); return; }
+    const p = ptr.get(e.pointerId); if (!p) { if (e.pointerType === 'mouse') { if (mode === 'map') on.hover(pick(e)); else canvas.classList.toggle('figure', onFigure(e)); } return; }
     const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+    if (grab) { // carry the walker; the camera waits until they are put down
+      if (e.pointerId === grab.id && moved > 6) { auto = null; const g = groundAt(e); if (g && Math.hypot(g.x - walk.x, g.z - walk.z) < 600) { grab.at = [g.x, -g.z]; me.group.position.set(g.x, 0.9, g.z); } }
+      return;
+    }
     if (ptr.size === 2) {
       const [a, b] = [...ptr.values()], now = { d: Math.hypot(a.x - b.x, a.y - b.y), t: Math.atan2(a.y - b.y, a.x - b.x) };
       if (pinch) { const f = pinch.d / (now.d || 1); if (mode === 'map') { zoomAt({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 }, f); goal.yaw += wrap(now.t - pinch.t); goal.tilt = clamp(goal.tilt + dy * 0.002, 0.45, 1.5); } else walk.d = clamp(walk.d * f, 5, 60); }
@@ -54,7 +65,9 @@ export function createControls(canvas, S, world, on) {
     else if (e.buttons & 2 || e.shiftKey || e.ctrlKey) { goal.yaw -= dx * 0.005; goal.tilt = clamp(goal.tilt + dy * 0.004, 0.45, 1.5); }
     else { const k = goal.d * 0.83 / H, c = Math.cos(goal.yaw), s = Math.sin(goal.yaw), v = dy / Math.sin(goal.tilt); goal.x -= (dx * c + v * s) * k; goal.z -= (v * c - dx * s) * k; bound(); }
   });
-  const up = e => { if (ptr.delete(e.pointerId) && e.type === 'pointerup' && moved < 6 && mode === 'map') on.pick(pick(e), spot(e)); pinch = null; };
+  const up = e => {
+    if (grab?.id === e.pointerId) { const at = e.type === 'pointerup' && grab.at; grab = null; canvas.classList.remove('held'); ptr.delete(e.pointerId); if (at) on.drop(at); return; }
+    if (ptr.delete(e.pointerId) && e.type === 'pointerup' && moved < 6 && mode === 'map') on.pick(pick(e), spot(e)); pinch = null; };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -120, 120) * 0.0016); if (mode === 'map') zoomAt(e, f); else walk.d = clamp(walk.d * f, 5, 60); }, { passive: false });
@@ -80,6 +93,7 @@ export function createControls(canvas, S, world, on) {
       S.route && (on.wide(clamp(map.d * 0.0065, 1.3, 7)));
       return;
     }
+    if (grab?.at) { walk.phase += dt * 9; me.step(walk.phase, 0.5); me.group.position.y = 0.9; return; }
     let speed = 0; spun = Math.max(0, spun - dt);
     if (auto) {
       if (mag > 0.1) { auto = null; on.auto(false); }

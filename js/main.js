@@ -25,6 +25,7 @@ function start(data) {
     wide: w => { shared.uWide.value = w; const k = w < 1 ? 1.1 : w * 2.1; S.pins.forEach(p => p.scale.setScalar(k)); },
     hover: b => { shared.uHover.value = b < 0 ? -9 : b; $('view').classList.toggle('over', byB.has(b)); },
     pick: (b, at) => { closeList(); if (arming) { if (at) dropAt(at); return; } const p = byB.get(b); if (!p) { if (st.sel) { st.sel = null; paint(); } return; } st.sel = p; paint(); },
+    drop: at => dropAt(at, C.walk.yaw + Math.PI),
     auto: (on, arrived) => { const b = $('play'); if (b) b.textContent = on ? 'Pause' : 'Show me'; if (arrived) banner(); },
   });
 
@@ -32,11 +33,12 @@ function start(data) {
   const label = p => (p.code ? p.code + (p.room ? ' ' + p.room : '') + '  ' : '') + p.n;
   function setPlace(which, p, quiet) { st[which] = p; $(which).value = p ? label(p) : ''; st.sel = null; if (!quiet) reroute(true); }
   function reroute(fit) {
-    C.stop(); st.nav = false; $('banner').hidden = true;
+    C.stop(); st.nav = st.resume = false; $('banner').hidden = true;
     const { from, to } = st, same = from && to && (from.key === to.key || (from.b >= 0 && from.b === to.b));
     st.route = from && to && !same ? findRoute(graph, from, to, st.mode) : null; st.same = same;
     const r = st.route; S.route.set(r?.pts); shared.uFrom.value = from ? from.b : -9; shared.uTo.value = to ? to.b : -9; if (from?.b < 0) shared.uFrom.value = -9; if (to?.b < 0) shared.uTo.value = -9;
     S.pins.slice(0, 2).forEach((p, i) => { p.visible = !!r; if (r) { const q = i ? r.pts.at(-1) : r.pts[0]; p.position.x = q[0]; p.position.z = -q[1]; } });
+    if (r && !st.placed) { const m = pointAt(r.pts, r.len * 0.45); C.place(...world.openSpot(m[0] + 40, m[1] + 45), Math.PI); } // wait beside the route, in view
     writeHash(); paint();
     if (fit) { if (r) { if (C.mode === 'walk') { C.place(r.pts[0][0], r.pts[0][1], faceAlong(r.pts, 0)); st.nav = true; banner(); } else frame(); } else { const p = to || from; if (p) C.look(p.p[0] / 10, p.p[1] / 10); } }
   }
@@ -75,22 +77,26 @@ function start(data) {
   const hintText = m => (arming ? 'Click the spot where you want to stand. Esc to cancel.' : m === 'map' ? 'Drag to move, scroll to zoom, right-drag to turn. Click a building.' : 'W A S D to walk, Shift to run, [ and ] for speed, drag to look.');
   function arm(on) { arming = on; body.classList.toggle('arming', on); $('drop').setAttribute('aria-pressed', on); $('hint').textContent = hintText(C.mode); if (on) say('Pick a spot on the map', 'You will be dropped there to walk around'); else if (!st.nav) $('banner').hidden = true; }
   function say(a, b) { $('banner').hidden = false; $('banner').children[0].textContent = a; $('banner').children[1].textContent = b; $('banner').querySelector('b').style.width = 0; }
-  function dropAt([x, y]) {
-    const [a, b] = world.openSpot(x, y); arm(false); C.stop(); C.place(a, b, C.map.yaw + Math.PI); C.walk.d = 15; C.walk.pitch = 0.36; view('walk'); st.nav = false; $('banner').hidden = true;
+  function dropAt([x, y], face = C.map.yaw + Math.PI) {
+    const [a, b] = world.openSpot(x, y); arm(false); C.stop(); C.place(a, b, face); if (C.mode === 'map') { C.walk.d = 15; C.walk.pitch = 0.36; } st.placed = true; view('walk'); st.nav = false; $('banner').hidden = true;
     if (phone()) $('card').classList.add('short'); paint(); $('view').focus({ preventScroll: true });
   }
-  {
-    const btn = $('drop'), ghost = $('ghost'); let from = null, dragged = false; ghost.innerHTML = btn.innerHTML;
+  $('ghost').innerHTML = $('person').innerHTML = $('drop').innerHTML;
+  // The toolbar button and the person on the map both drag; what a plain click does differs.
+  function draggable(btn, onClick) {
+    const ghost = $('ghost'); let from = null, dragged = false;
     const over = e => document.elementFromPoint(e.clientX, e.clientY) === $('view');
     btn.onpointerdown = e => { from = [e.clientX, e.clientY]; dragged = false; btn.setPointerCapture(e.pointerId); };
     btn.onpointermove = e => {
-      if (!from) return; if (!dragged && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 8) { dragged = true; if (C.mode === 'walk') view('map'); ghost.hidden = false; }
+      if (!from) return; if (!dragged && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 8) { dragged = true; if (C.mode === 'walk') view('map'); ghost.hidden = false; $('person').style.visibility = 'hidden'; }
       if (dragged) { ghost.style.translate = `${e.clientX}px ${e.clientY}px`; ghost.style.opacity = over(e) ? 1 : 0.5; }
     };
-    btn.onpointerup = e => { if (dragged) { ghost.hidden = true; const at = over(e) && C.spot(e); if (at) dropAt(at); } from = null; };
-    btn.onpointercancel = () => { from = null; ghost.hidden = true; };
-    btn.onclick = () => { if (dragged) { dragged = false; return; } const on = !arming; if (on && C.mode === 'walk') view('map'); arm(on); };
+    btn.onpointerup = e => { if (dragged) { ghost.hidden = true; $('person').style.visibility = ''; const at = over(e) && C.spot(e); if (at) dropAt(at); } from = null; };
+    btn.onpointercancel = () => { from = null; ghost.hidden = true; $('person').style.visibility = ''; };
+    btn.onclick = () => { if (dragged) { dragged = false; return; } onClick(); };
   }
+  draggable($('drop'), () => { const on = !arming; if (on && C.mode === 'walk') view('map'); arm(on); });
+  draggable($('person'), () => dropAt([C.walk.x, -C.walk.z]));
 
   // ---- walking speed: the slider is exponential, so slow speeds stay easy to set ----
   const K = Math.log(FASTEST / SLOWEST);
@@ -103,19 +109,20 @@ function start(data) {
   function view(m) {
     if (arming && m === 'walk') arm(false);
     C.setMode(m); body.className = m; shared.uCut.value = m === 'walk' ? 1 : 0; $('v-map').setAttribute('aria-pressed', m === 'map'); $('v-walk').setAttribute('aria-pressed', m === 'walk');
-    if (m === 'map') { $('banner').hidden = true; st.nav = false; if (st.route) frame(); } shared.uHover.value = -9;
+    if (m === 'map') { $('banner').hidden = true; st.resume = st.nav; st.nav = false; if (st.route) frame(); } shared.uHover.value = -9;
     $('hint').textContent = hintText(m); sizes();
   }
   function enterWalk() {
     if (C.mode === 'walk') return;
+    if (st.placed) { C.place(C.walk.x, -C.walk.z); view('walk'); if (st.resume && st.route) { st.nav = true; banner(); } return; } // back to where they were
     if (st.route) return walkIt();
     let best = 1e9, at = [0, 0], x = C.goal.x, y = -C.goal.z; for (const e of graph.edges) if (e.kind < 2) for (const p of e.pts) { const d = dist(p, [x, y]); if (d < best && !world.solid(...p)) { best = d; at = p; } }
-    C.place(at[0], at[1], Math.PI); view('walk');
+    C.place(at[0], at[1], Math.PI); st.placed = true; view('walk');
   }
-  function walkIt() { const p = st.route.pts; C.stop(); C.place(p[0][0], p[0][1], faceAlong(p, 0)); view('walk'); st.nav = true; banner(); if (phone()) $('card').classList.add('short'); paint(); $('view').focus(); }
+  function walkIt() { const p = st.route.pts; C.stop(); st.placed = true; C.place(p[0][0], p[0][1], faceAlong(p, 0)); view('walk'); st.nav = true; banner(); if (phone()) $('card').classList.add('short'); paint(); $('view').focus(); }
   function play() {
     if (C.auto) { C.auto.paused = !C.auto.paused; $('play').textContent = C.auto.paused ? 'Resume' : 'Pause'; return; }
-    const r = st.route; if (phone()) $('card').classList.add('short'); view('walk'); st.nav = true; C.play(r.pts, r.len, Math.min(45, Math.max(14, r.len / 30))); C.walk.d = 30; C.walk.pitch = 0.55; paint(); banner();
+    const r = st.route; if (phone()) $('card').classList.add('short'); st.placed = true; view('walk'); st.nav = true; C.play(r.pts, r.len, Math.min(45, Math.max(14, r.len / 30))); C.walk.d = 30; C.walk.pitch = 0.55; paint(); banner();
   }
   let last = -1;
   function banner() {
@@ -191,15 +198,20 @@ function start(data) {
   let W = 0, H = 0, t0 = performance.now(), slow = 0, ratio = Math.min(devicePixelRatio, 2); const still = matchMedia('(prefers-reduced-motion: reduce)');
   function resize() { const w = innerWidth, h = innerHeight; if (!w || !h) return; W = w; H = h; S.renderer.setPixelRatio(ratio); S.renderer.setSize(W, H, false); S.camera.aspect = W / H; S.camera.updateProjectionMatrix(); C.resize(W, H); sizes(); }
   addEventListener('resize', () => { resize(); if (st.route && C.mode === 'map') frame(); }); resize();
+  const v = new S.THREE.Vector3();
+  function person() { // the walker's pin on the map
+    v.set(C.walk.x, 0, C.walk.z).project(S.camera); $('person').style.translate = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 ? `${(v.x + 1) * W / 2}px ${(1 - v.y) * H / 2}px` : '-999px 0';
+  }
   function tick(now) {
     const dt = Math.min((now - t0) / 1000, 0.1); t0 = now; C.step(dt); shared.uMe.value.set(C.walk.x, 1.5, C.walk.z); if (!still.matches) shared.uTime.value = now / 1000 % 1000;
     if (st.nav && now - last > 120) { last = now; banner(); }
-    S.camera.updateMatrixWorld(); labels(W, H, { from: st.from, to: st.to, walking: C.mode === 'walk', focus: C.walk }); $('needle').style.rotate = C.map.yaw + 'rad';
+    S.camera.updateMatrixWorld(); if (C.mode === 'map') person(); labels(W, H, { from: st.from, to: st.to, walking: C.mode === 'walk', focus: C.walk }); $('needle').style.rotate = C.map.yaw + 'rad';
     S.renderer.render(S.scene, S.camera);
     slow = dt > 0.045 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); slow = 0; resize(); } // keep weak phones smooth
     requestAnimationFrame(tick);
   }
   if (phone()) $('card').classList.add('short');
+  C.place(...world.openSpot(-40, -165), Math.PI); // front campus, until someone moves them
   view('map'); if (!readHash()) { setPlace('from', byKey.get('BA'), true); setPlace('to', byKey.get('RL')); } Object.assign(C.map, C.goal);
   addEventListener('hashchange', readHash); requestAnimationFrame(tick); $('boot').classList.add('off'); document.fonts?.ready.then(sizes);
   window.campus = { C, S, st, view, play }; // handy in the console, and used by the browser check

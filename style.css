@@ -49,8 +49,9 @@ h1{margin:0 0 12px;font-size:23px;line-height:1.1;font-weight:800;letter-spacing
 #needle{stroke:none}#needle .n{fill:#d8432b}#needle .s{fill:#a9b4c6}
 #tools #drop{background:#ffb81c;color:var(--navy);cursor:grab;touch-action:none}#tools #drop[aria-pressed=true]{background:var(--navy);color:#ffb81c}
 body.arming #view{cursor:crosshair}
-#ghost{position:fixed;left:0;top:0;width:44px;height:44px;margin:-46px 0 0 -22px;z-index:12;pointer-events:none;color:var(--navy);background:#ffb81c;border-radius:50% 50% 50% 0;rotate:-45deg;transform-origin:center;display:grid;place-items:center;box-shadow:0 4px 14px #12305c66}
-#ghost svg{rotate:45deg}
+.pin{position:fixed;left:0;top:0;width:44px;height:44px;margin:-46px 0 0 -22px;color:var(--navy);background:#ffb81c;border-radius:50% 50% 50% 0;rotate:-45deg;transform-origin:center;display:grid;place-items:center;box-shadow:0 4px 14px #12305c66}
+.pin svg{rotate:45deg}#ghost{z-index:12;pointer-events:none}#person{z-index:2;cursor:grab;touch-action:none;display:none}body.map #person,body.arming #person{display:grid}
+#view.figure{cursor:grab}#view.held{cursor:grabbing}
 #speed{position:fixed;left:384px;bottom:calc(52px + var(--safe-b));width:240px;background:#fff;border-radius:8px;padding:9px 14px 4px;box-shadow:0 3px 12px #12305c33;z-index:4;display:none}
 body.walk #speed{display:block}
 #speed label{display:flex;justify-content:space-between;font-weight:700;font-size:15px;line-height:1.2}#speed output{font-variant-numeric:tabular-nums;color:var(--route)}
