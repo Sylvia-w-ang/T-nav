@@ -1,7 +1,7 @@
-import { buildGraph, findRoute, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=9c19c5e4';
-import { createScene, shared } from './scene.js?v=9c19c5e4';
-import { createLabels } from './labels.js?v=9c19c5e4';
-import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=9c19c5e4';
+import { buildGraph, findTrip, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=b560fa51';
+import { createScene, shared } from './scene.js?v=b560fa51';
+import { createLabels } from './labels.js?v=b560fa51';
+import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=b560fa51';
 
 const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
@@ -51,10 +51,12 @@ boot().catch(e => { console.error(e); window.repair(); });
 function start(data, cfg, link) {
   const over = new AbortController(), { signal } = over; let closed = false;
   $('view').replaceWith($('view').cloneNode()); $('labels').replaceChildren(); $('view').setAttribute('aria-label', `3D map of the ${cfg.name} campus`);
-  $('from').value = $('to').value = ''; $('v-links').setAttribute('aria-pressed', false); $('legend').hidden = true; $('ghost').hidden = true; $('person').style.visibility = '';
+  $('v-links').setAttribute('aria-pressed', false); $('legend').hidden = true; $('ghost').hidden = true; $('person').style.visibility = '';
   const graph = buildGraph(data), S = createScene($('view'), data), world = createWorld(data, graph), labels = createLabels($('labels'), data, S);
   const byKey = new Map(data.places.map(p => [p.key, p])), byB = new Map(); for (const p of data.places) if (p.b >= 0 && !byB.has(p.b)) byB.set(p.b, p);
-  const st = { from: null, to: null, mode: $('modes').querySelector('[aria-pressed=true]').dataset.m, route: null, sel: null, nav: false, me: null };
+  // The trip: rows[0] is the start, the others are destinations in order. A row may be empty.
+  const MOST = 9, rows = [{ p: null }, { p: null }], stops = () => rows.slice(1).map(r => r.p).filter(Boolean);
+  const st = { get from() { return rows[0].p; }, get to() { return stops().at(-1) || null; }, broken: null, prog: 0, mode: $('modes').querySelector('[aria-pressed=true]').dataset.m, route: null, sel: null, nav: false, me: null };
   S.links.fill(graph.edges, new Set(data.places.map(p => p.h)));
 
   const C = createControls($('view'), S, world, {
@@ -67,13 +69,15 @@ function start(data, cfg, link) {
 
   // ---- state → screen ----
   const label = p => (p.code ? p.code + (p.room ? ' ' + p.room : '') + '  ' : '') + p.n;
-  function setPlace(which, p, quiet) { st[which] = p; $(which).value = p ? label(p) : ''; st.sel = null; if (!quiet) reroute(true); }
+  const rowOf = w => (w === 'from' ? 0 : w === 'to' ? rows.length - 1 : w);
+  function setPlace(w, p, quiet) { const r = rows[rowOf(w)]; r.p = p; r.el.value = p ? label(p) : ''; st.sel = null; if (!quiet) reroute(true); }
   function reroute(fit) {
-    C.stop(); st.nav = st.resume = false; $('banner').hidden = true;
-    const { from, to } = st, same = from && to && (from.key === to.key || (from.b >= 0 && from.b === to.b));
-    st.route = from && to && !same ? findRoute(graph, from, to, st.mode) : null; st.same = same;
+    C.stop(); st.nav = st.resume = false; st.prog = 0; $('banner').hidden = true;
+    const { from, to } = st, t = from && to ? findTrip(graph, [from, ...stops()], st.mode) : null; st.route = t?.pts ? t : null; st.same = !!t?.same; st.broken = t?.broken || null;
+    const mid = stops().slice(0, -1); shared.uVia.value = Array.from({ length: 8 }, (_, i) => (mid[i]?.b >= 0 ? mid[i].b : -9));
     const r = st.route; S.route.set(r?.pts); shared.uFrom.value = from ? from.b : -9; shared.uTo.value = to ? to.b : -9; if (from?.b < 0) shared.uFrom.value = -9; if (to?.b < 0) shared.uTo.value = -9;
     S.pins.slice(0, 2).forEach((p, i) => { p.visible = !!r; if (r) { const q = i ? r.pts.at(-1) : r.pts[0]; p.position.x = q[0]; p.position.z = -q[1]; } });
+    S.pins.slice(3).forEach((p, i) => { const s = r?.stops.length - 1 > i && r.stops[i]; p.visible = !!s; if (s) { const q = pointAt(r.pts, s.at); p.position.x = q[0]; p.position.z = -q[1]; } });
     if (r && !st.placed && from.key !== 'here') { const m = pointAt(r.pts, r.len * 0.45); C.place(...world.openSpot(m[0] + 40, m[1] + 45), Math.PI); } // wait beside the route, in view
     paint();
     if (fit) { if (r) { if (C.mode === 'walk') { C.place(r.pts[0][0], r.pts[0][1], faceAlong(r.pts, 0)); st.nav = true; banner(); } else frame(); } else { const p = to || from; if (p) C.look(p.p[0] / 10, p.p[1] / 10); } }
@@ -87,21 +91,21 @@ function start(data, cfg, link) {
     const acts = (...b) => { const d = el('div', 'acts'); for (const [t, f, cls, id] of b) { const x = el('button', cls, t); if (id) x.id = id; x.onclick = f; d.append(x); } c.append(d); return d; };
     if (st.sel) {
       const p = st.sel; c.append(el('h2', '', p.code || p.n)); c.append(el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ') || 'Building'));
-      acts(['Go here', () => setPlace('to', p), 'go'], ['Start here', () => setPlace('from', p)], ['Close', () => { st.sel = null; paint(); }]);
+      acts(...(stops().length < 2 ? [['Go here', () => setPlace('to', p), 'go']] : []), ...(st.to ? [['Add stop', () => addStop(p), stops().length < 2 ? '' : 'go']] : []), ['Start here', () => setPlace('from', p)], ['Close', () => { st.sel = null; paint(); }]);
     } else if (st.same) c.append(el('p', 'note', 'Start and destination are the same building. Pick another one to get a route.'));
-    else if (st.from && st.to && !st.route) c.append(el('p', 'note', 'No walking route is mapped between these two places.'));
+    else if (st.broken) c.append(el('p', 'note', `No walking route is mapped between ${st.broken.map(p => p.code || p.n).join(' and ')}.`));
     else if (st.route) {
       const r = st.route, b = el('p', 'big'), one = (n, u) => { const s = el('span'); s.append(el('b', '', n), u); return s; }, [len, unit] = nice(r.len).split(' ');
-      b.append(one(r.minutes, 'min'), one(len, unit)); c.append(b);
+      b.append(one(r.minutes, 'min'), one(len, unit)); c.append(b); const many = r.stops.length > 1; if (many) c.append(el('p', 'note', `${r.stops.length} stops: ${r.stops.map(s => s.p.code || s.p.n).join(', then ')}.`));
       const mine = st.to.key === 'here', room = st.to.room ? `Room ${st.to.room} is ${floorHint(st.to.room) || 'inside'}. ` : '';
-      c.append(el('p', 'note', room + (mine ? 'Ends at your location.' : r.legs.at(-1)?.e.kind === KIND.link ? `Ends inside ${st.to.code || st.to.n}.` : st.to.near ? `Ends at the path closest to ${st.to.code || st.to.n}; its doors are not mapped.` : `Ends at a mapped door of ${st.to.code || st.to.n}.`)));
+      if (!many) c.append(el('p', 'note', room + (mine ? 'Ends at your location.' : r.legs.at(-1)?.e.kind === KIND.link ? `Ends inside ${st.to.code || st.to.n}.` : st.to.near ? `Ends at the path closest to ${st.to.code || st.to.n}; its doors are not mapped.` : `Ends at a mapped door of ${st.to.code || st.to.n}.`)));
       if (r.mode === 'covered') c.append(el('p', 'note', r.covered > 5 ? `About ${nice(r.covered)} of it is indoors or under cover.` : 'No indoor or covered stretch helps on this trip.'));
       if (r.mode === 'stepfree') c.append(el('p', r.steps ? 'note warn' : 'note', r.steps ? `No route without steps is mapped here. This one has ${r.steps === 1 ? 'one flight' : r.steps + ' flights'}.` : 'No mapped steps. ' + ['Ramps, kerbs and door types are not checked.', 'The door is mapped as wheelchair accessible. Slopes and kerbs are not checked.', 'The only mapped door is marked not wheelchair accessible.'][r.door]));
       else if (r.steps) c.append(el('p', 'note', r.steps === 1 ? 'Has one flight of steps.' : `Has ${r.steps} flights of steps.`));
       if (r.unconfirmed) c.append(el('p', 'note warn', 'Part of the indoor way is assumed, not confirmed. Doors may be locked.'));
-      acts([C.auto ? 'Pause' : 'Show me', play, 'go', 'play'], ['Walk it', walkIt], ['Copy link', copy], ['Clear', () => { st.from = st.to = null; $('from').value = $('to').value = ''; reroute(); }]);
+      acts([C.auto ? 'Pause' : 'Show me', play, 'go', 'play'], ['Walk it', walkIt], ['Copy link', copy], ['Clear', () => { rows.splice(0, rows.length, { p: null }, { p: null }); drawRows(); reroute(); }]);
       const more = el('button', '', short ? 'Steps' : 'Hide steps'); more.id = 'more'; more.onclick = () => { c.classList.toggle('short'); more.textContent = c.classList.contains('short') ? 'Steps' : 'Hide steps'; sizes(); }; c.querySelector('.acts').append(more);
-      const ol = el('ol'); for (const d of r.directions) { const li = el('li', d.inside ? 'in' : ''), k = el('button', '', d.text); k.append(el('span', '', nice(d.len))); k.onclick = () => { const p = pointAt(r.pts, d.at); if (C.mode === 'walk') C.place(p[0], p[1], faceAlong(r.pts, d.at)); else C.look(p[0], p[1], 220); }; li.append(k); ol.append(li); } c.append(ol);
+      const ol = el('ol'); for (const d of r.directions) { const li = el('li', d.arrive ? 'stop' : d.inside ? 'in' : ''), k = el('button', '', d.arrive ? `${d.arrive}. ${d.text}` : d.text); k.append(el('span', '', d.arrive ? (d.minutes ? d.minutes + ' min' : 'No walk') : nice(d.len))); k.onclick = () => { const p = pointAt(r.pts, d.at); if (C.mode === 'walk') C.place(p[0], p[1], faceAlong(r.pts, d.at)); else C.look(p[0], p[1], 220); }; li.append(k); ol.append(li); } c.append(ol);
     } else if (st.from || st.to) { const p = st.to || st.from; c.append(el('h2', '', p.code || p.n), el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ')), el('p', 'note', st.to ? 'Pick a starting point to get a route.' : 'Pick a destination to get a route.')); }
     else c.hidden = true;
     sizes();
@@ -162,49 +166,84 @@ function start(data, cfg, link) {
   }
   let last = -1;
   function banner() {
-    const r = st.route; if (!st.nav || !r) return; const p = [C.walk.x, -C.walk.z]; let best = 1e9, at = 0, s = 0;
-    if (C.auto) at = C.auto.at; else { for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], l = dist(a, b) || 1e-6, t = Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l / l)), d = Math.hypot(p[0] - a[0] - (b[0] - a[0]) * t, p[1] - a[1] - (b[1] - a[1]) * t); if (d < best) { best = d; at = s + l * t; } s += l; } }
+    const r = st.route; if (!st.nav || !r) return; const p = [C.walk.x, -C.walk.z]; let best = 1e9, near = 1e9, at = 0, s = 0; // a trip can use a path twice, so prefer what lies just ahead of the last known spot
+    if (C.auto) at = C.auto.at; else { for (let i = 1; i < r.pts.length; i++) { const a = r.pts[i - 1], b = r.pts[i], l = dist(a, b) || 1e-6, t = Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l / l)), d = Math.hypot(p[0] - a[0] - (b[0] - a[0]) * t, p[1] - a[1] - (b[1] - a[1]) * t); const on = s + l * t, w = d + (on < st.prog ? (st.prog - on) * 0.3 : (on - st.prog) * 0.02); if (w < near) { near = w; best = d; at = on; } s += l; } }
+    st.prog = at; const stop = r.stops.slice(0, -1).findLast(x => Math.abs(x.at - at) < 8);
     const left = r.len - at, k = r.directions.findLastIndex(d => d.at <= at + 6), cur = r.directions[Math.max(k, 0)], next = r.directions[k + 1], [a, b] = $('banner').children;
     $('banner').hidden = false; $('banner').querySelector('b').style.width = at / r.len * 100 + '%';
-    a.textContent = left < 8 ? `You're at ${st.to.code || st.to.n}` : best < 1e9 && best > 30 ? 'Head back to the blue line' : cur.text;
-    b.textContent = left < 8 ? (st.to.room ? `Room ${st.to.room}: ${floorHint(st.to.room) || 'inside'}` : 'End of the route') : next ? `In ${nice(next.at - at)}: ${next.text[0].toLowerCase() + next.text.slice(1)}` : `${nice(left)} to go`;
+    a.textContent = left < 8 ? `You're at ${st.to.code || st.to.n}` : best < 1e9 && best > 30 ? 'Head back to the blue line' : stop ? `Stop ${r.stops.indexOf(stop) + 1}: you're at ${stop.p.code || stop.p.n}` : cur.text;
+    b.textContent = left < 8 ? (st.to.room ? `Room ${st.to.room}: ${floorHint(st.to.room) || 'inside'}` : 'End of the route') : stop ? `Next: ${r.stops[r.stops.indexOf(stop) + 1].p.code || r.stops[r.stops.indexOf(stop) + 1].p.n}, ${nice(r.stops[r.stops.indexOf(stop) + 1].at - at)}` : next ? `In ${nice(next.at - at)}: ${next.text[0].toLowerCase() + next.text.slice(1)}` : `${nice(left)} to go`;
   }
   async function copy(e) { const b = e.currentTarget, url = location.href.split('#')[0] + shareHash(); try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed'; } setTimeout(() => (b.textContent = 'Copy link'), 1600); }
 
-  // ---- links: #route-BA-to-SS-room-2117-covered, #RL ----
+  // ---- links: #route-BA-to-SS-room-2117-to-RL-covered, #RL, #route-here-to-SS-to-RL ----
   // Only "Copy link" makes one. The address bar never holds a route, so a reload always starts empty.
   const ref = p => p.key + (p.room ? '-room-' + p.room : '');
   function shareHash() { // your own location is left out: the destination is shared alone
-    const [a, b] = [st.from, st.to].map(p => (p && p.key !== 'here' ? p : null)), m = st.mode === 'shortest' ? '' : '-' + st.mode;
+    const a = st.from?.key === 'here' ? null : st.from, to = stops().filter(p => p.key !== 'here').map(ref), m = st.mode === 'shortest' ? '' : '-' + st.mode;
     const id = data.id === 'stg' ? '' : data.id + '-';
-    return a && b ? `#${id}route-${ref(a)}-to-${ref(b)}${m}` : b ? `#${id}${ref(b)}${m}` : '#' + data.id;
+    return !to.length ? '#' + data.id : a || to.length > 1 ? `#${id}route-${[a ? ref(a) : 'here', ...to].join('-to-')}${m}` : `#${id}${to[0]}${m}`;
   }
   function readLink(link) {
     const h = link.replace(/^route-/, ''); if (!h) return false;
     const m = h.match(/^(.*?)(?:-(covered|stepfree))?$/), get = s => { const [, k, room] = s.match(/^(.*?)(?:-room-(\w+))?$/), p = byKey.get(k) || byKey.get(k.toUpperCase()); return p && (room ? { ...p, room: room.toUpperCase() } : p); };
-    const [a, b] = m[1].split('-to-').map(get); if (!a) return false;
-    setMode(m[2] || 'shortest', true); if (b) { setPlace('from', a, true); setPlace('to', b); } else { setPlace('from', null, true); setPlace('to', a); } return true;
+    const all = m[1].split('-to-').slice(0, MOST), found = all.map(get), alone = all.length === 1, to = (alone ? found : found.slice(1)).filter(Boolean); if (!to.length) return false;
+    setMode(m[2] || 'shortest', true); rows.splice(0, rows.length, { p: alone ? null : found[0] || null }, ...to.map(p => ({ p }))); drawRows(); reroute(true); return true;
   }
   function setMode(m, quiet) { st.mode = m; for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.m === m); if (!quiet) reroute(true); }
 
   // ---- search fields ----
   let field = null, hits = [], cur = 0;
   const popular = cfg.popular.map(k => byKey.get(k)).filter(Boolean);
-  function openList(which) {
-    field = which; const q = $(which).value, typed = q && !(st[which] && q === label(st[which])); hits = typed ? search(data.places, q) : [st.here, ...popular].filter(Boolean); cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
-    l.style.top = $(which).getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top + 'px'; $(which).setAttribute('aria-expanded', 'true');
+  function openList(n) {
+    field = n; const i = rows[n].el, q = i.value, typed = q && !(rows[n].p && q === label(rows[n].p)); hits = typed ? search(data.places, q) : [st.here, ...popular].filter(Boolean); cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
+    l.style.top = i.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top + 'px'; i.setAttribute('aria-expanded', 'true');
     if (!hits.length) l.append(el('li', 'none', `Nothing matches "${q}". Try a code like BA, or a name.`));
     hits.forEach((p, i) => { const li = el('li'); li.id = 'opt' + i; li.setAttribute('role', 'option'); li.append(el('b', '', p.code || (p.ttc ? 'TTC' : p.key === 'here' ? 'You' : ''))); const d = el('div', '', p.n); d.append(el('small', '', p.room ? `Room ${p.room}, ${floorHint(p.room) || p.a}` : p.a)); li.append(d); li.onpointerdown = e => { e.preventDefault(); choose(i); }; l.append(li); }); mark();
   }
-  function mark() { [...$('list').children].forEach((li, i) => li.setAttribute('aria-selected', i === cur && !!hits.length)); if (hits.length) { $(field).setAttribute('aria-activedescendant', 'opt' + cur); $('list').children[cur].scrollIntoView({ block: 'nearest' }); } }
-  function closeList() { if (!field) return; $('list').hidden = true; $(field).setAttribute('aria-expanded', 'false'); $(field).removeAttribute('aria-activedescendant'); field = null; }
-  function choose(i) { const w = field, p = hits[i]; if (!p) return; closeList(); setPlace(w, p); if (w === 'to' && !st.from) $('from').focus(); else if (w === 'from' && !st.to) $('to').focus(); else $(w).blur(); }
-  for (const w of ['from', 'to']) {
-    const i = $(w); i.onfocus = () => { i.select(); openList(w); }; i.onclick = () => { if (field !== w) openList(w); }; i.oninput = () => openList(w);
-    i.onblur = () => { closeList(); if (!i.value.trim() && st[w]) setPlace(w, null); else i.value = st[w] ? label(st[w]) : ''; };
-    i.onkeydown = e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (field !== w) return openList(w); cur = (cur + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % (hits.length || 1); mark(); } else if (e.key === 'Enter' && field) { e.preventDefault(); choose(cur); } else if (e.key === 'Escape') { e.stopPropagation(); i.blur(); } };
+  function mark() { [...$('list').children].forEach((li, i) => li.setAttribute('aria-selected', i === cur && !!hits.length)); if (hits.length) { rows[field].el.setAttribute('aria-activedescendant', 'opt' + cur); $('list').children[cur].scrollIntoView({ block: 'nearest' }); } }
+  function closeList() { if (field === null) return; const i = rows[field]?.el; $('list').hidden = true; i?.setAttribute('aria-expanded', 'false'); i?.removeAttribute('aria-activedescendant'); field = null; }
+  function choose(i) { const w = field, p = hits[i]; if (!p) return; closeList(); setPlace(w, p); const gap = rows.findIndex(r => !r.p); if (gap >= 0) rows[gap].el.focus(); else rows[w].el.blur(); }
+
+  // ---- the list of places: add, remove, drag to reorder ----
+  const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', d); s.append(p); return s; };
+  function drawRows() {
+    document.activeElement?.closest?.('#rows') && document.activeElement.blur(); closeList(); const many = rows.length > 2, down = $('rows').scrollTop; $('rows').replaceChildren(); $('tools').classList.toggle('slim', many); $('swap').hidden = many; $('rows').classList.toggle('many', many);
+    rows.forEach((r, n) => {
+      const row = r.row = el('div', 'row'), i = r.el = el('input'), what = n ? (many ? `Destination ${n}` : 'To') : 'From', text = n ? (many ? String(n) : 'To') : 'From';
+      i.id = n === 0 ? 'from' : n === rows.length - 1 ? 'to' : 'stop-' + n; i.value = r.p ? label(r.p) : ''; i.placeholder = n ? 'Where to?' : 'Building, code or room'; i.autocomplete = 'off'; i.spellcheck = false;
+      for (const [k, v] of [['role', 'combobox'], ['aria-expanded', 'false'], ['aria-controls', 'list'], ['aria-autocomplete', 'list'], ['aria-label', what]]) i.setAttribute(k, v);
+      if (many) { const h = el('button', 'grip'); h.setAttribute('aria-label', `Move ${what}${r.p ? ', ' + (r.p.code || r.p.n) : ''}. Drag, or press the up and down arrow keys.`); h.title = 'Drag to reorder'; h.append(icon('M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01'), el('span', '', text)); row.append(h); grip(h, r); }
+      else { const l = el('label', '', text); l.htmlFor = i.id; row.append(l); }
+      row.append(i);
+      if (many) { const x = el('button', 'x'); x.setAttribute('aria-label', `Remove ${what}`); x.append(icon('M7 7l10 10M17 7L7 17')); x.onclick = () => { rows.splice(rows.indexOf(r), 1); drawRows(); reroute(true); }; row.append(x); }
+      i.onfocus = () => { i.select(); openList(rows.indexOf(r)); }; i.onclick = () => { if (field !== rows.indexOf(r)) openList(rows.indexOf(r)); }; i.oninput = () => openList(rows.indexOf(r));
+      i.onblur = () => { closeList(); if (!i.value.trim() && r.p) setPlace(rows.indexOf(r), null); else i.value = r.p ? label(r.p) : ''; };
+      i.onkeydown = e => { const w = rows.indexOf(r); if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (field !== w) return openList(w); cur = (cur + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % (hits.length || 1); mark(); } else if (e.key === 'Enter' && field !== null) { e.preventDefault(); choose(cur); } else if (e.key === 'Escape') { e.stopPropagation(); i.blur(); } };
+      $('rows').append(row);
+    });
+    $('rows').scrollTop = down; $('add').disabled = rows.length >= MOST; $('add').title = rows.length >= MOST ? `A trip can have up to ${MOST - 1} destinations` : ''; sizes();
   }
-  $('swap').onclick = () => { const { from, to } = st; setPlace('from', to, true); setPlace('to', from, true); reroute(true); };
+  function moveRow(a, b) { if (a === b || b < 0 || b >= rows.length) return false; rows.splice(b, 0, rows.splice(a, 1)[0]); drawRows(); reroute(true); return true; }
+  function grip(h, r) {
+    let y0 = null, tall = 0, to = 0; const box = $('rows');
+    h.onpointerdown = e => { if (e.button) return; closeList(); y0 = e.clientY + box.scrollTop; to = rows.indexOf(r); tall = rows[1].row.offsetTop - rows[0].row.offsetTop; h.setPointerCapture(e.pointerId); r.row.classList.add('held'); $('rows').classList.add('sorting'); };
+    h.onpointermove = e => {
+      if (y0 === null) return; const edge = box.getBoundingClientRect(); if (e.clientY < edge.top + 24) box.scrollTop -= 14; else if (e.clientY > edge.bottom - 24) box.scrollTop += 14; // a long list scrolls along
+      const a = rows.indexOf(r), dy = Math.min((rows.length - 1 - a) * tall, Math.max(-a * tall, e.clientY + box.scrollTop - y0)); to = a + Math.round(dy / tall);
+      rows.forEach((q, i) => { q.row.style.translate = '0 ' + (q === r ? dy : i > a && i <= to ? -tall : i < a && i >= to ? tall : 0) + 'px'; });
+    };
+    const end = drop => { if (y0 === null) return; y0 = null; $('rows').classList.remove('sorting'); r.row.classList.remove('held'); for (const q of rows) q.row.style.translate = ''; if (drop) moveRow(rows.indexOf(r), to); };
+    h.onpointerup = () => end(true); h.onpointercancel = () => end(false);
+    h.onkeydown = e => { const d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); if (moveRow(rows.indexOf(r), rows.indexOf(r) + d)) r.row.querySelector('.grip').focus(); };
+  }
+  /** Add a destination at the end, or fill the first empty one. Without a place, leave it ready for typing. */
+  function addStop(p) {
+    let n = rows.findIndex((r, i) => i && !r.p); if (n < 0) { if (rows.length >= MOST) { note(`A trip can have up to ${MOST - 1} destinations.`); return; } n = rows.push({ p: null }) - 1; drawRows(); }
+    if (p) setPlace(n, p); else rows[n].el.focus();
+  }
+  $('add').onclick = () => addStop(); drawRows();
+  $('swap').onclick = () => { rows.reverse(); drawRows(); reroute(true); };
   for (const b of $('modes').children) b.onclick = () => setMode(b.dataset.m);
   $('v-map').onclick = () => view('map'); $('v-walk').onclick = enterWalk;
   const links = () => { const on = !S.links.group.visible; S.links.group.visible = on; $('v-links').setAttribute('aria-pressed', on); $('legend').hidden = !on; }; $('v-links').onclick = links;
@@ -216,7 +255,6 @@ function start(data, cfg, link) {
     else if (e.code === 'Space' && C.auto && !e.target.matches('button')) { e.preventDefault(); play(); } else if (e.key === 'Escape') { if (arming) arm(false); else if (C.auto) { C.stop(); paint(); } else if (st.sel) { st.sel = null; paint(); } else if (C.mode === 'walk') view('map'); }
   }, { signal });
 
-  // ---- touch joystick ----
   // ---- 2D and 3D ----
   function wear(l) {
     look = l; store('look', l); S.setLook(l); C.relook(); for (const b of $('looks').children) b.setAttribute('aria-pressed', b.dataset.look === l);
@@ -224,6 +262,7 @@ function start(data, cfg, link) {
   }
   for (const b of $('looks').children) b.onclick = () => wear(b.dataset.look);
 
+  // ---- touch joystick ----
   const sk = $('stick'), nub = sk.firstElementChild; let sid = null; const move = e => { const r = sk.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / 45, y = (e.clientY - r.top - r.height / 2) / 45; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } C.stick.x = x; C.stick.y = -y; C.stick.run = l > 1.25; nub.style.transform = `translate(${x * 34}px,${y * 34}px)`; };
   sk.onpointerdown = e => { sid = e.pointerId; sk.setPointerCapture(sid); move(e); }; sk.onpointermove = e => { if (e.pointerId === sid) move(e); }; sk.onpointerup = sk.onpointercancel = () => { sid = null; C.stick.x = C.stick.y = 0; nub.style.transform = ''; };
 
@@ -235,9 +274,9 @@ function start(data, cfg, link) {
   }
   // Start from here unless a start was already chosen, typed or came with the link.
   function locate(g) {
-    if (!found(g)) return; const free = !st.from && !$('from').value.trim() && st.to?.key !== 'here';
+    if (!found(g)) return; const free = !st.from && !rows[0].el.value.trim() && !stops().some(p => p.key === 'here');
     if (!st.placed) C.place(...world.openSpot(st.here.p[0] / 10, st.here.p[1] / 10), Math.PI);
-    if (free) { setPlace('from', st.here, true); reroute(C.mode === 'map' && !arming); if (field === 'from') openList('from'); }
+    if (free) { setPlace('from', st.here, true); reroute(C.mode === 'map' && !arming); if (field === 0) openList(0); }
   }
   let watch = null;
   if (canLocate) {
@@ -246,7 +285,7 @@ function start(data, cfg, link) {
       if (watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; S.pins[2].visible = false; note('Location off'); return; } let first = true;
       watch = navigator.geolocation.watchPosition(g => {
         const [x, y] = metres(cfg, g); if (!onCampus(data.core, x, y)) { note(`You're not on the ${cfg.name} campus, so your location isn't used.`); return; }
-        if (first && found(g) && !st.from && st.to?.key !== 'here') { setPlace('from', st.here, true); reroute(); }
+        if (first && found(g) && !st.from && !stops().some(p => p.key === 'here')) { setPlace('from', st.here, true); reroute(); }
         C.stop(); C.place(x, y, first ? C.walk.face : undefined); S.pins[2].visible = true; S.pins[2].position.set(x, 0.4, -y); if (first) { first = false; if (C.mode === 'map') C.look(x, y, 260); } banner();
       }, () => { note('Your location is not available. Check the browser permission.'); watch = null; }, { enableHighAccuracy: true });
     };
@@ -265,7 +304,7 @@ function start(data, cfg, link) {
     if (closed) return;
     const dt = Math.min((now - t0) / 1000, 0.1); t0 = now; C.step(dt); shared.uMe.value.set(C.walk.x, 1.5, C.walk.z); if (!still.matches) shared.uTime.value = now / 1000 % 1000;
     if (st.nav && now - last > 120) { last = now; banner(); }
-    S.camera.updateMatrixWorld(); if (C.mode === 'map') person(); labels(W, H, { from: st.from, to: st.to, walking: C.mode === 'walk' && look !== '2d', focus: C.walk }); $('needle').style.rotate = C.map.yaw + 'rad';
+    S.camera.updateMatrixWorld(); if (C.mode === 'map') person(); labels(W, H, { trip: [st.from, ...stops()].map(p => p?.key || '').join('|'), walking: C.mode === 'walk' && look !== '2d', focus: C.walk }); $('needle').style.rotate = C.map.yaw + 'rad';
     S.renderer.render(S.scene, S.camera);
     slow = dt > 0.045 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); slow = 0; resize(); } // keep weak phones smooth
     requestAnimationFrame(tick);
@@ -276,7 +315,7 @@ function start(data, cfg, link) {
   requestAnimationFrame(tick); $('boot').classList.add('off'); window.repaired(); document.fonts?.ready.then(sizes);
   window.campus = { C, S, st, view, play, data, get look() { return look; } }; // handy in the console, and used by the browser check
   return {
-    locate, busy: () => !!(st.from || st.to || st.placed || field),
+    locate, busy: () => !!(st.from || st.to || st.placed || field !== null),
     close() { closed = true; over.abort(); C.stop(); closeList(); if (watch !== null) navigator.geolocation.clearWatch(watch); S.renderer.dispose(); S.renderer.forceContextLoss(); },
   };
 }

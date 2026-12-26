@@ -20,7 +20,7 @@
   addEventListener('error', e => { if (!up && (!e.target || e.target === window || e.target.tagName === 'SCRIPT')) window.repair(); }, true);
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=9c19c5e4">
+<link rel="stylesheet" href="style.css?v=b560fa51">
 </head>
 <body class="map">
 <canvas id="view" tabindex="0" aria-label="3D campus map"></canvas>
@@ -30,12 +30,10 @@
   <h1>U of T <span>campus walk</span></h1>
   <div id="campus" role="group" aria-label="Campus"></div>
   <div class="fields">
-    <label for="from">From</label>
-    <div class="field"><input id="from" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Building, code or room"></div>
-    <label for="to">To</label>
-    <div class="field"><input id="to" role="combobox" aria-expanded="false" aria-controls="list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Where to?"></div>
+    <div id="rows"></div>
     <button id="swap" aria-label="Swap start and destination"><svg viewBox="0 0 24 24"><path d="M8 19V5m0 0L4.5 8.5M8 5l3.5 3.5M16 5v14m0 0 3.5-3.5M16 19l-3.5-3.5"/></svg></button>
   </div>
+  <button id="add"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>Add destination</button>
   <ul id="list" role="listbox" hidden></ul>
   <div id="modes" role="group" aria-label="Route type">
     <button data-m="shortest" aria-pressed="true">Shortest</button><button data-m="covered" aria-pressed="false">More indoors</button><button data-m="stepfree" aria-pressed="false">Fewest steps</button>
@@ -65,6 +63,6 @@
 <p id="hint"></p>
 <p id="credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, <a href="https://overturemaps.org">Overture Maps</a>. Independent project, not run by U of T.</p>
 <div id="boot"><p>Loading the campus <span id="pct"></span></p></div>
-<script type="module" src="js/main.js?v=9c19c5e4"></script>
+<script type="module" src="js/main.js?v=b560fa51"></script>
 </body>
 </html>

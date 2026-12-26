@@ -6,17 +6,18 @@ export function createLabels(host, data, { THREE, camera, land }) {
   for (const i of items) { const e = document.createElement('div'); e.className = 'lb ' + i.cls; e.textContent = i.text; host.append(e); i.e = e; i.on = false; }
   const full = items.filter(i => i.p?.code);
   let key = '';
-  return function update(W, H, { from, to, walking, focus }) {
-    const m = camera.matrixWorld.elements, k = [m[12], m[13], m[14], m[8], m[9], W, H, land.look, from?.key, to?.key, walking].map(n => (typeof n === 'number' ? n.toFixed(2) : n)).join();
+  return function update(W, H, { trip, walking, focus }) {
+    const m = camera.matrixWorld.elements, k = [m[12], m[13], m[14], m[8], m[9], W, H, land.look, trip, walking].map(n => (typeof n === 'number' ? n.toFixed(2) : n)).join();
     if (k === key) return; key = k;
-    for (const i of full) { const hot = i.p.key === from?.key || i.p.key === to?.key; if (hot !== i.hot) { i.hot = hot; i.e.classList.toggle('hot', hot); i.e.textContent = hot ? `${i.p.code}  ${i.p.n}` : i.text; i.wd = 0; } }
+    const list = trip ? trip.split('|') : [], nums = new Map(); list.forEach((k, n) => { if (k) nums.set(k, (nums.get(k) || '') + (n && list.length > 2 ? n + '.  ' : '')); }); // trip: 'BA|SS|RL', start first
+    for (const i of full) { const hot = nums.get(i.p.key) ?? null; if (hot !== (i.hot ?? null)) { i.hot = hot; i.e.classList.toggle('hot', hot !== null); i.e.textContent = hot === null ? i.text : `${hot}${i.p.code}  ${i.p.n}`; i.wd = 0; } }
     const boxes = [], show = [];
     for (const i of items) {
       const d = walking ? Math.hypot(i.x - focus.x, i.z - focus.z) : v.set(i.x, land.flat ? 0 : i.y, i.z).distanceTo(camera.position);
-      if (d > (walking ? (i.cls === 'minor' ? 70 : 230) : i.far) && !i.hot) continue;
+      if (d > (walking ? (i.cls === 'minor' ? 70 : 230) : i.far) && i.hot == null) continue;
       v.set(i.x, land.flat ? 0 : walking ? Math.min(i.y, 16) : i.y, i.z).project(camera);
       if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
-      show.push([i, (v.x + 1) * W / 2, (1 - v.y) * H / 2, (i.hot ? 1e6 : i.w) - d * 4]);
+      show.push([i, (v.x + 1) * W / 2, (1 - v.y) * H / 2, (i.hot != null ? 1e6 : i.w) - d * 4]);
     }
     show.sort((a, b) => b[3] - a[3]); const on = new Set();
     for (const [i, x, y] of show) {

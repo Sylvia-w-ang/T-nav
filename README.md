@@ -15,6 +15,7 @@ Live location needs HTTPS (or localhost).
 
 ## What it does
 
+- Up to eight destinations in one trip. Drag them into another order
 - A 2D map and a 3D one
 - Three campuses. The site opens on the one you are standing on, or the last one you looked at
 - Search by code (`BA`), name, nickname (`con hall`), address or room (`SS 2117`)

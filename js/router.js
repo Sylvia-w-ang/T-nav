@@ -83,11 +83,33 @@ export function findRoute(g, from, to, mode = 'shortest') {
   if (!pts.length) pts.push(g.xy(end));
   const len = sum(() => true), crossings = legs.filter((l, i) => l.e.kind === KIND.crossing && legs[i - 1]?.e.kind !== KIND.crossing).length;
   return {
-    from, to, mode, legs, pts, door: to.w?.[end] || 0, len, crossings,
+    from, to, end, mode, legs, pts, door: to.w?.[end] || 0, len, crossings,
     minutes: Math.max(1, Math.round((len / PACE + crossings * CROSSING_WAIT) / 60)),
     covered: sum(e => e.flags & COVERED), steps: legs.filter((l, i) => l.e.kind === KIND.steps && legs[i - 1]?.e.kind !== KIND.steps).length,
     unconfirmed: legs.some(l => l.e.flags & UNCONFIRMED), directions: directions(legs, g, from, to),
   };
+}
+
+/** One walk through several places in order: [start, stop, stop, ...]. Gives a route, { same } or { broken: [a, b] }. */
+export function findTrip(g, places, mode = 'shortest') {
+  const parts = [], same = (a, b) => a.key === b.key || (a.b >= 0 && a.b === b.b);
+  if (places.every(p => same(p, places[0]))) return { same: true };
+  let from = places[0];
+  for (const to of places.slice(1)) {
+    if (same(from, to)) { parts.push({ to, len: 0, crossings: 0, minutes: 0, covered: 0, steps: 0, legs: [], pts: [], directions: [], door: 0 }); from = { ...from, ...to, d: from.d, h: from.h, w: from.w }; continue; } // another room in the same building
+    const r = findRoute(g, from, to, mode); if (!r) return { broken: [from, to] };
+    parts.push(r); from = { ...to, d: [r.end], h: undefined }; // leave by the door you came in, so the line never jumps
+  }
+  if (parts.length === 1) return { ...parts[0], stops: [{ p: places[1], at: parts[0].len, minutes: parts[0].minutes }] };
+  const sum = k => parts.reduce((s, r) => s + r[k], 0), pts = [], steps = [], stops = []; let at = 0;
+  for (const r of parts) {
+    for (const p of r.pts) if (!pts.length || dist(pts.at(-1), p) > 0.05) pts.push(p);
+    for (const d of r.directions) steps.push({ ...d, at: d.at + at });
+    at += r.len; stops.push({ p: r.to, at, minutes: r.minutes });
+    steps.push({ text: `Arrive at ${r.to.code || r.to.n}${r.to.room ? ' ' + r.to.room : ''}`, len: 0, at, arrive: stops.length, minutes: r.len < 1 ? 0 : r.minutes });
+  }
+  const len = sum('len'), crossings = sum('crossings');
+  return { from: places[0], to: places.at(-1), mode, legs: parts.flatMap(r => r.legs), pts, door: parts.at(-1).door, len, crossings, minutes: Math.max(1, Math.round((len / PACE + crossings * CROSSING_WAIT) / 60)), covered: sum('covered'), steps: sum('steps'), unconfirmed: parts.some(r => r.unconfirmed), directions: steps, stops };
 }
 
 function directions(legs, g, from, to) {

@@ -1,10 +1,11 @@
 // Everything that is drawn in WebGL.
 import * as THREE from '../vendor/three.module.min.js';
-import { COVERED, UNCONFIRMED, KIND } from './router.js?v=9c19c5e4';
+import { COVERED, UNCONFIRMED, KIND } from './router.js?v=b560fa51';
 
 const PALE = ['#e4dfd3', '#dcd6c9', '#e8e4da', '#d8d5cd'], STONE = ['#c7a27f', '#b87a5e', '#cdb591', '#bdb3a2', '#c9beaa', '#ad6a52'];
 const GROUND = { grass: '#a9c67c', bed: '#8db36b', parking: '#c3bfb6', pitch: '#7fb489', plaza: '#ddd2bd', water: '#7fb6cf', road: '#8f9296', tram: '#6d7075', foot: '#eadfc9', cross: '#f7f3ea' };
-export const shared = { uFrom: { value: -9 }, uTo: { value: -9 }, uHover: { value: -9 }, uMe: { value: new THREE.Vector3() }, uCut: { value: 0 }, uTime: { value: 0 }, uWide: { value: 1 } };
+export const shared = { uFrom: { value: -9 }, uTo: { value: -9 }, uVia: { value: Array(8).fill(-9) }, // uVia: buildings of the stops in between
+  uHover: { value: -9 }, uMe: { value: new THREE.Vector3() }, uCut: { value: 0 }, uTime: { value: 0 }, uWide: { value: 1 } };
 
 const CUT_V = 'varying vec3 vW;', CUT_F = `varying vec3 vW; uniform vec3 uMe; uniform float uCut;
 void cutaway(){ if(uCut<.5) return; vec3 d=cameraPosition-uMe; float L=length(d), t=dot(vW-uMe,d)/(L*L);
@@ -27,7 +28,7 @@ export function createScene(canvas, data) {
   const city = buildings(tall, data);
   trees(tall, data.trees);
   const route = routeRibbon(scene), me = avatar(scene), links = linkLines(scene);
-  const pins = [pin('#ffffff', '#1b3a6b'), pin('#1557ff', '#ffffff'), pin('#ffffff', '#d8432b')]; // start, end, live location
+  const pins = [pin('#ffffff', '#1b3a6b'), pin('#1557ff', '#ffffff'), pin('#ffffff', '#d8432b'), ...Array.from({ length: 8 }, () => pin('#1557ff', '#ffffff'))]; // start, end, live location, stops in between
   pins.forEach(p => scene.add(p));
   renderer.shadowMap.needsUpdate = true;
   /** look: '2d' or '3d'. */
@@ -71,9 +72,9 @@ function footprints(data) {
   const f = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['color', col, 3], ['bid', bid, 1]]) f.setAttribute(k, new THREE.Float32BufferAttribute(a, n));
   const mat = new THREE.MeshBasicMaterial({ vertexColors: true, depthWrite: false, side: THREE.DoubleSide });
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, shared); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float bid; varying float vB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB=bid;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vB; uniform float uFrom,uTo,uHover;').replace('#include <color_fragment>', `#include <color_fragment>
-      if(abs(vB-uTo)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.30,1.),.6); else if(abs(vB-uFrom)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.55,1.),.5); else if(abs(vB-uHover)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.),.4);`);
+    Object.assign(sh.uniforms, shared); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float bid; varying float vB,vVia; uniform float uVia[8];').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB=bid; vVia=0.; for(int i=0;i<8;i++) if(abs(bid-uVia[i])<.5) vVia=1.;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vB; varying float vVia; uniform float uFrom,uTo,uHover;').replace('#include <color_fragment>', `#include <color_fragment>
+      if(abs(vB-uTo)<.5||vVia>.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.30,1.),.6); else if(abs(vB-uFrom)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.55,1.),.5); else if(abs(vB-uHover)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.),.4);`);
   };
   const fill = new THREE.Mesh(f, mat); fill.renderOrder = -5; g.add(rim, fill); return g;
 }
@@ -111,15 +112,15 @@ function buildings(scene, data) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, shared);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute float bid; attribute vec4 wall; varying float vB; varying vec4 vWall; ${CUT_V}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvB=bid; vWall=wall; vW=position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vB; varying vec4 vWall; uniform float uFrom,uTo,uHover; ${CUT_F}`)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute float bid; attribute vec4 wall; varying float vB,vVia; uniform float uVia[8]; varying vec4 vWall; ${CUT_V}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvB=bid; vVia=0.; for(int i=0;i<8;i++) if(abs(bid-uVia[i])<.5) vVia=1.; vWall=wall; vW=position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vB; varying vec4 vWall; varying float vVia; uniform float uFrom,uTo,uHover; ${CUT_F}`)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\ncutaway();')
       .replace('#include <color_fragment>', `#include <color_fragment>
         if(vWall.z>0.){ float bays=max(1.,floor(vWall.z/3.4)); vec2 c=vec2(vWall.x/vWall.z*bays, vWall.y/3.6), f=fract(c), a=fwidth(c)+1e-4;
           float w=smoothstep(.27-a.x,.27+a.x,f.x)*(1.-smoothstep(.73-a.x,.73+a.x,f.x))*smoothstep(.3-a.y,.3+a.y,f.y)*(1.-smoothstep(.78-a.y,.78+a.y,f.y));
           float far=clamp(max(a.x,a.y)*1.6,0.,1.); w=mix(w,.2,far); if((floor(c.y)+.85)*3.6>vWall.w) w=0.;
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.23,.31),w*.62); }
-        if(abs(vB-uTo)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.30,1.),.55);
+        if(abs(vB-uTo)<.5||vVia>.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.30,1.),.55);
         else if(abs(vB-uFrom)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.55,1.),.38);
         else if(abs(vB-uHover)<.5) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.),.35);`);
   };
