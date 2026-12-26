@@ -39,7 +39,7 @@ function start(data) {
     const r = st.route; S.route.set(r?.pts); shared.uFrom.value = from ? from.b : -9; shared.uTo.value = to ? to.b : -9; if (from?.b < 0) shared.uFrom.value = -9; if (to?.b < 0) shared.uTo.value = -9;
     S.pins.slice(0, 2).forEach((p, i) => { p.visible = !!r; if (r) { const q = i ? r.pts.at(-1) : r.pts[0]; p.position.x = q[0]; p.position.z = -q[1]; } });
     if (r && !st.placed && from.key !== 'here') { const m = pointAt(r.pts, r.len * 0.45); C.place(...world.openSpot(m[0] + 40, m[1] + 45), Math.PI); } // wait beside the route, in view
-    writeHash(); paint();
+    paint();
     if (fit) { if (r) { if (C.mode === 'walk') { C.place(r.pts[0][0], r.pts[0][1], faceAlong(r.pts, 0)); st.nav = true; banner(); } else frame(); } else { const p = to || from; if (p) C.look(p.p[0] / 10, p.p[1] / 10); } }
   }
   const faceAlong = (pts, d) => { const p = pointAt(pts, d), q = pointAt(pts, d + 8); return Math.atan2(q[0] - p[0], -(q[1] - p[1])); };
@@ -133,15 +133,19 @@ function start(data) {
     a.textContent = left < 8 ? `You're at ${st.to.code || st.to.n}` : best < 1e9 && best > 30 ? 'Head back to the blue line' : cur.text;
     b.textContent = left < 8 ? (st.to.room ? `Room ${st.to.room}: ${floorHint(st.to.room) || 'inside'}` : 'End of the route') : next ? `In ${nice(next.at - at)}: ${next.text[0].toLowerCase() + next.text.slice(1)}` : `${nice(left)} to go`;
   }
-  async function copy(e) { const b = e.currentTarget, url = location.href; try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed'; } setTimeout(() => (b.textContent = 'Copy link'), 1600); }
+  async function copy(e) { const b = e.currentTarget, url = location.href.split('#')[0] + shareHash(); try { await navigator.clipboard.writeText(url); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed'; } setTimeout(() => (b.textContent = 'Copy link'), 1600); }
 
-  // ---- links: #BA-to-SS-room-2117-covered ----
-  let mine = '';
+  // ---- links: #route-BA-to-SS-room-2117-covered, #RL ----
+  // Only "Copy link" makes one. The address bar never holds a route, so a reload always starts empty.
   const ref = p => p.key + (p.room ? '-room-' + p.room : '');
-  // Your own location never goes in a link: it is shared as the destination alone.
-  function writeHash() { const here = [st.from, st.to].some(p => p?.key === 'here'); mine = here ? (st.to && st.to.key !== 'here' ? ref(st.to) + (st.mode === 'shortest' ? '' : '-' + st.mode) : '') : st.from && st.to ? `${ref(st.from)}-to-${ref(st.to)}${st.mode === 'shortest' ? '' : '-' + st.mode}` : st.to || st.from ? ref(st.to || st.from) : ''; if (decodeURIComponent(location.hash.slice(1)) !== mine) { try { history.replaceState(null, '', mine ? '#' + mine : location.pathname + location.search); } catch { location.hash = mine; } } }
+  function shareHash() { // your own location is left out: the destination is shared alone
+    const [a, b] = [st.from, st.to].map(p => (p && p.key !== 'here' ? p : null)), m = st.mode === 'shortest' ? '' : '-' + st.mode;
+    return a && b ? `#route-${ref(a)}-to-${ref(b)}${m}` : b ? `#${ref(b)}${m}` : '';
+  }
+  const clearHash = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ } };
   function readHash() {
-    const h = decodeURIComponent(location.hash.slice(1)); if (h && h === mine) return true;
+    const raw = decodeURIComponent(location.hash.slice(1)), h = raw.replace(/^route-/, ''); if (!raw) return false; clearHash();
+    if (raw === 'BA-to-RL') return false; // early versions put this example in everyone's address bar
     const m = h.match(/^(.*?)(?:-(covered|stepfree))?$/), get = s => { const [, k, room] = s.match(/^(.*?)(?:-room-(\w+))?$/), p = byKey.get(k) || byKey.get(k.toUpperCase()); return p && (room ? { ...p, room: room.toUpperCase() } : p); };
     const [a, b] = m[1].split('-to-').map(get); if (!a) return false;
     setMode(m[2] || 'shortest', true); if (b) { setPlace('from', a, true); setPlace('to', b); } else { setPlace('from', null, true); setPlace('to', a); } return true;
@@ -226,7 +230,7 @@ function start(data) {
   }
   if (phone()) $('card').classList.add('short');
   C.place(...world.openSpot(-40, -165), Math.PI); // front campus, until someone moves them
-  view('map'); readHash(); Object.assign(C.map, C.goal); paint(); if (!st.from) detect();
+  view('map'); if (performance.getEntriesByType('navigation')[0]?.type === 'reload') clearHash(); else readHash(); Object.assign(C.map, C.goal); paint(); if (!st.from) detect();
   addEventListener('hashchange', readHash); requestAnimationFrame(tick); $('boot').classList.add('off'); document.fonts?.ready.then(sizes);
   window.campus = { C, S, st, view, play }; // handy in the console, and used by the browser check
 }

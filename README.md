@@ -24,7 +24,8 @@ Live location needs HTTPS (or localhost).
   The toolbar button does the same, or tap it and then tap a spot
 - **Speed** slider in walk view, 5 to 216 km/h; Shift goes faster still
 - **Indoor links** shows tunnels, bridges and covered passages
-- Shareable links: `#BA-to-SS-room-2117`, `#WB-to-MS-covered`, `#OI-to-GB-stepfree`, `#UC`
+- Shareable links: `#route-BA-to-SS-room-2117`, `#route-WB-to-MS-covered`, `#UC`.
+  Only **Copy link** makes them; the address bar stays clean, so a reload starts empty
 - Keys: `/` search, `M` map or walk, `T` indoor links, `[` `]` walking speed, `Space` pause, `Esc` back
 
 ## Known limits
