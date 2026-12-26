@@ -16,6 +16,8 @@ Live location needs HTTPS (or localhost).
 ## What it does
 
 - Search by code (`BA`), name, nickname (`con hall`), address or room (`SS 2117`)
+- Starts empty. If the browser shares a location on campus, it becomes the start; it stays on the device
+  and is left out of shared links
 - Three route types: shortest, more indoors, fewest steps
 - **Show me** flies the route; **Walk it** lets you walk it (WASD, Shift, or a touch joystick)
 - **Drop the walker** anywhere: drag the yellow person on the map, or pick up the figure in walk view.

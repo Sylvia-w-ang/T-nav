@@ -6,7 +6,7 @@ export const CROSSING_WAIT = 8;    // seconds added for each street crossing
 const BIAS = [1, 1, 1.05, 1.25, 1.1, 1.15, 1, 1];
 
 export function buildGraph(data) {
-  const xy = i => [data.nodes[2 * i] / 10, data.nodes[2 * i + 1] / 10];
+  const extra = new Map(), xy = i => extra.get(i) || [data.nodes[2 * i] / 10, data.nodes[2 * i + 1] / 10];
   const adj = Array.from({ length: data.nodes.length / 2 }, () => []);
   const edges = data.edges.map(([a, b, kind, flags, name, mid], id) => {
     const pts = [xy(a)];
@@ -18,9 +18,28 @@ export function buildGraph(data) {
     adj[a].push(e); adj[b].push(e);
     return e;
   });
-  return { edges, adj, xy, places: data.places };
+  return { edges, adj, xy, extra, places: data.places };
 }
 export const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+
+/** The area the map calls campus, in metres from the origin. */
+export const onCampus = (x, y) => x > -740 && x < 720 && y > -760 && y < 800;
+
+/** Join any point to the closest path, and return it as a place that routes can start or end at. */
+export function pointPlace(g, p, props) {
+  let best = { d: Infinity };
+  for (const e of g.edges) {
+    if (e.kind === KIND.steps || e.kind >= KIND.access || e.flags) continue;
+    for (let i = 1; i < e.pts.length; i++) {
+      const [a, b] = [e.pts[i - 1], e.pts[i]], l2 = dist(a, b) ** 2 || 1, t = Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / l2)), q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], d = dist(p, q);
+      if (d < best.d) best = { d, e, i, q };
+    }
+  }
+  const { e, i, q } = best, id = g.adj.length; g.adj.push([]); g.extra.set(id, p);
+  const join = (end, pts) => { let len = 0; for (let k = 1; k < pts.length; k++) len += dist(pts[k - 1], pts[k]); const n = { ...e, a: id, b: end, pts, len }; g.adj[id].push(n); g.adj[end].push(n); };
+  join(e.a, [p, q, ...e.pts.slice(0, i).reverse()]); join(e.b, [p, q, ...e.pts.slice(i)]);
+  return { code: '', a: '', b: -1, al: [], ...props, p: [Math.round(p[0] * 10), Math.round(p[1] * 10)], d: [id] };
+}
 
 function cost(e, mode) {
   if (e.kind === KIND.link && mode !== 'covered') return Infinity;

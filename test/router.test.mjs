@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildGraph, findRoute, search, floorHint, dist, KIND, UNCONFIRMED } from '../js/router.js';
+import { buildGraph, findRoute, search, floorHint, dist, KIND, UNCONFIRMED, pointPlace, onCampus } from '../js/router.js';
 const data = JSON.parse(readFileSync(new URL('../data/campus.json', import.meta.url)));
 const g = buildGraph(data), P = k => data.places.find(p => p.key === k), coded = data.places.filter(p => p.code);
 
@@ -32,6 +32,17 @@ test('indoor links are used only in covered mode, and unconfirmed ones are flagg
 test('step-free never costs less distance than it reports and avoids steps where possible', () => {
   const withSteps = coded.map(p => findRoute(g, p, P('UC'), 'stepfree')).filter(r => r.steps).length;
   assert.ok(withSteps < coded.length * 0.1, `${withSteps} step-free routes still have steps`);
+});
+test('a route can start or end at any point on campus', () => {
+  for (const p of [[-64, -22], [300, 500], [-500, -400], [600, -300]]) {
+    assert.ok(onCampus(...p));
+    const here = pointPlace(g, p, { key: 'here', n: 'My location' });
+    for (const r of [findRoute(g, here, P('RL')), findRoute(g, P('RL'), here)]) {
+      assert.ok(r); assert.ok(r.len >= dist(r.pts[0], r.pts.at(-1)) - 0.5); assert.ok(r.len < dist(r.pts[0], r.pts.at(-1)) * 2.2 + 150);
+    }
+    assert.deepEqual(findRoute(g, here, P('RL')).pts[0], p);
+  }
+  assert.ok(!onCampus(5000, 0));
 });
 test('search', () => {
   const top = q => search(data.places, q)[0];

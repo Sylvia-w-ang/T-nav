@@ -1,4 +1,4 @@
-import { buildGraph, findRoute, search, floorHint, dist, KIND } from './router.js';
+import { buildGraph, findRoute, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js';
 import { createScene, shared } from './scene.js';
 import { createLabels } from './labels.js';
 import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js';
@@ -38,7 +38,7 @@ function start(data) {
     st.route = from && to && !same ? findRoute(graph, from, to, st.mode) : null; st.same = same;
     const r = st.route; S.route.set(r?.pts); shared.uFrom.value = from ? from.b : -9; shared.uTo.value = to ? to.b : -9; if (from?.b < 0) shared.uFrom.value = -9; if (to?.b < 0) shared.uTo.value = -9;
     S.pins.slice(0, 2).forEach((p, i) => { p.visible = !!r; if (r) { const q = i ? r.pts.at(-1) : r.pts[0]; p.position.x = q[0]; p.position.z = -q[1]; } });
-    if (r && !st.placed) { const m = pointAt(r.pts, r.len * 0.45); C.place(...world.openSpot(m[0] + 40, m[1] + 45), Math.PI); } // wait beside the route, in view
+    if (r && !st.placed && from.key !== 'here') { const m = pointAt(r.pts, r.len * 0.45); C.place(...world.openSpot(m[0] + 40, m[1] + 45), Math.PI); } // wait beside the route, in view
     writeHash(); paint();
     if (fit) { if (r) { if (C.mode === 'walk') { C.place(r.pts[0][0], r.pts[0][1], faceAlong(r.pts, 0)); st.nav = true; banner(); } else frame(); } else { const p = to || from; if (p) C.look(p.p[0] / 10, p.p[1] / 10); } }
   }
@@ -57,8 +57,8 @@ function start(data) {
     else if (st.route) {
       const r = st.route, b = el('p', 'big'), one = (n, u) => { const s = el('span'); s.append(el('b', '', n), u); return s; }, [len, unit] = nice(r.len).split(' ');
       b.append(one(r.minutes, 'min'), one(len, unit)); c.append(b);
-      const room = st.to.room ? `Room ${st.to.room} is ${floorHint(st.to.room) || 'inside'}. ` : '';
-      c.append(el('p', 'note', room + (r.legs.at(-1)?.e.kind === KIND.link ? `Ends inside ${st.to.code || st.to.n}.` : st.to.near ? `Ends at the path closest to ${st.to.code || st.to.n}; its doors are not mapped.` : `Ends at a mapped door of ${st.to.code || st.to.n}.`)));
+      const mine = st.to.key === 'here', room = st.to.room ? `Room ${st.to.room} is ${floorHint(st.to.room) || 'inside'}. ` : '';
+      c.append(el('p', 'note', room + (mine ? 'Ends at your location.' : r.legs.at(-1)?.e.kind === KIND.link ? `Ends inside ${st.to.code || st.to.n}.` : st.to.near ? `Ends at the path closest to ${st.to.code || st.to.n}; its doors are not mapped.` : `Ends at a mapped door of ${st.to.code || st.to.n}.`)));
       if (r.mode === 'covered') c.append(el('p', 'note', r.covered > 5 ? `About ${nice(r.covered)} of it is indoors or under cover.` : 'No indoor or covered stretch helps on this trip.'));
       if (r.mode === 'stepfree') c.append(el('p', r.steps ? 'note warn' : 'note', r.steps ? `No route without steps is mapped here. This one has ${r.steps === 1 ? 'one flight' : r.steps + ' flights'}.` : 'No mapped steps. ' + ['Ramps, kerbs and door types are not checked.', 'The door is mapped as wheelchair accessible. Slopes and kerbs are not checked.', 'The only mapped door is marked not wheelchair accessible.'][r.door]));
       else if (r.steps) c.append(el('p', 'note', r.steps === 1 ? 'Has one flight of steps.' : `Has ${r.steps} flights of steps.`));
@@ -138,7 +138,8 @@ function start(data) {
   // ---- links: #BA-to-SS-room-2117-covered ----
   let mine = '';
   const ref = p => p.key + (p.room ? '-room-' + p.room : '');
-  function writeHash() { mine = st.from && st.to ? `${ref(st.from)}-to-${ref(st.to)}${st.mode === 'shortest' ? '' : '-' + st.mode}` : st.to || st.from ? ref(st.to || st.from) : ''; if (decodeURIComponent(location.hash.slice(1)) !== mine) { try { history.replaceState(null, '', mine ? '#' + mine : location.pathname + location.search); } catch { location.hash = mine; } } }
+  // Your own location never goes in a link: it is shared as the destination alone.
+  function writeHash() { const here = [st.from, st.to].some(p => p?.key === 'here'); mine = here ? (st.to && st.to.key !== 'here' ? ref(st.to) + (st.mode === 'shortest' ? '' : '-' + st.mode) : '') : st.from && st.to ? `${ref(st.from)}-to-${ref(st.to)}${st.mode === 'shortest' ? '' : '-' + st.mode}` : st.to || st.from ? ref(st.to || st.from) : ''; if (decodeURIComponent(location.hash.slice(1)) !== mine) { try { history.replaceState(null, '', mine ? '#' + mine : location.pathname + location.search); } catch { location.hash = mine; } } }
   function readHash() {
     const h = decodeURIComponent(location.hash.slice(1)); if (h && h === mine) return true;
     const m = h.match(/^(.*?)(?:-(covered|stepfree))?$/), get = s => { const [, k, room] = s.match(/^(.*?)(?:-room-(\w+))?$/), p = byKey.get(k) || byKey.get(k.toUpperCase()); return p && (room ? { ...p, room: room.toUpperCase() } : p); };
@@ -151,10 +152,10 @@ function start(data) {
   let field = null, hits = [], cur = 0;
   const popular = ['RL', 'BA', 'SS', 'MS', 'UC', 'GB', 'KS'].map(k => byKey.get(k)).filter(Boolean);
   function openList(which) {
-    field = which; const q = $(which).value, typed = q && !(st[which] && q === label(st[which])); hits = typed ? search(data.places, q) : popular; cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
+    field = which; const q = $(which).value, typed = q && !(st[which] && q === label(st[which])); hits = typed ? search(data.places, q) : [st.here, ...popular].filter(Boolean); cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
     l.style.top = $(which).getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top + 'px'; $(which).setAttribute('aria-expanded', 'true');
     if (!hits.length) l.append(el('li', 'none', `Nothing matches "${q}". Try a code like BA, or a name.`));
-    hits.forEach((p, i) => { const li = el('li'); li.id = 'opt' + i; li.setAttribute('role', 'option'); li.append(el('b', '', p.code || (p.ttc ? 'TTC' : ''))); const d = el('div', '', p.n); d.append(el('small', '', p.room ? `Room ${p.room}, ${floorHint(p.room) || p.a}` : p.a)); li.append(d); li.onpointerdown = e => { e.preventDefault(); choose(i); }; l.append(li); }); mark();
+    hits.forEach((p, i) => { const li = el('li'); li.id = 'opt' + i; li.setAttribute('role', 'option'); li.append(el('b', '', p.code || (p.ttc ? 'TTC' : p.key === 'here' ? 'You' : ''))); const d = el('div', '', p.n); d.append(el('small', '', p.room ? `Room ${p.room}, ${floorHint(p.room) || p.a}` : p.a)); li.append(d); li.onpointerdown = e => { e.preventDefault(); choose(i); }; l.append(li); }); mark();
   }
   function mark() { [...$('list').children].forEach((li, i) => li.setAttribute('aria-selected', i === cur && !!hits.length)); if (hits.length) { $(field).setAttribute('aria-activedescendant', 'opt' + cur); $('list').children[cur].scrollIntoView({ block: 'nearest' }); } }
   function closeList() { if (!field) return; $('list').hidden = true; $(field).setAttribute('aria-expanded', 'false'); $(field).removeAttribute('aria-activedescendant'); field = null; }
@@ -180,14 +181,27 @@ function start(data) {
   const sk = $('stick'), nub = sk.firstElementChild; let sid = null; const move = e => { const r = sk.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / 45, y = (e.clientY - r.top - r.height / 2) / 45; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } C.stick.x = x; C.stick.y = -y; C.stick.run = l > 1.25; nub.style.transform = `translate(${x * 34}px,${y * 34}px)`; };
   sk.onpointerdown = e => { sid = e.pointerId; sk.setPointerCapture(sid); move(e); }; sk.onpointermove = e => { if (e.pointerId === sid) move(e); }; sk.onpointerup = sk.onpointercancel = () => { sid = null; C.stick.x = C.stick.y = 0; nub.style.transform = ''; };
 
+  let detect = () => {};
   // ---- live location, only where the page is allowed to ask ----
   const pol = document.permissionsPolicy || document.featurePolicy, embedded = window.top !== window;
   if (navigator.geolocation && isSecureContext && (pol ? pol.allowsFeature('geolocation') : !embedded)) {
     $('locate').hidden = false; let watch = null;
+    // Remember where the device is, if that is on campus and the fix is good enough to mean something.
+    function found(g) {
+      const x = (g.coords.longitude - data.origin[0]) * data.kx, y = (g.coords.latitude - data.origin[1]) * data.ky; if (!onCampus(x, y) || g.coords.accuracy > 200) return false;
+      st.here = pointPlace(graph, [x, y], { key: 'here', n: 'My location', a: 'From your device' }); S.pins[2].visible = true; S.pins[2].position.set(x, 0.4, -y); return true;
+    }
+    // On arrival, start from here unless a start was already chosen, typed or came with the link.
+    detect = () => navigator.geolocation.getCurrentPosition(g => {
+      if (!found(g)) return; const free = !st.from && !$('from').value.trim() && st.to?.key !== 'here';
+      if (!st.placed) C.place(...world.openSpot(st.here.p[0] / 10, st.here.p[1] / 10), Math.PI);
+      if (free) { setPlace('from', st.here, true); reroute(C.mode === 'map' && !arming); if (field === 'from') openList('from'); }
+    }, () => {}, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
     $('locate').onclick = () => {
       if (watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; S.pins[2].visible = false; note('Location off'); return; } let first = true;
       watch = navigator.geolocation.watchPosition(g => {
-        const x = (g.coords.longitude - data.origin[0]) * data.kx, y = (g.coords.latitude - data.origin[1]) * data.ky; if (Math.abs(x) > 900 || Math.abs(y) > 950) { note("You're outside the area this map covers."); return; }
+        const x = (g.coords.longitude - data.origin[0]) * data.kx, y = (g.coords.latitude - data.origin[1]) * data.ky; if (!onCampus(x, y)) { note("You're not on campus, so your location isn't used."); return; }
+        if (first && found(g) && !st.from && st.to?.key !== 'here') { setPlace('from', st.here, true); reroute(); }
         C.stop(); C.place(x, y, first ? C.walk.face : undefined); S.pins[2].visible = true; S.pins[2].position.set(x, 0.4, -y); if (first) { first = false; if (C.mode === 'map') C.look(x, y, 260); } banner();
       }, () => { note('Your location is not available. Check the browser permission.'); watch = null; }, { enableHighAccuracy: true });
     };
@@ -212,7 +226,7 @@ function start(data) {
   }
   if (phone()) $('card').classList.add('short');
   C.place(...world.openSpot(-40, -165), Math.PI); // front campus, until someone moves them
-  view('map'); if (!readHash()) { setPlace('from', byKey.get('BA'), true); setPlace('to', byKey.get('RL')); } Object.assign(C.map, C.goal);
+  view('map'); readHash(); Object.assign(C.map, C.goal); paint(); if (!st.from) detect();
   addEventListener('hashchange', readHash); requestAnimationFrame(tick); $('boot').classList.add('off'); document.fonts?.ready.then(sizes);
   window.campus = { C, S, st, view, play }; // handy in the console, and used by the browser check
 }
