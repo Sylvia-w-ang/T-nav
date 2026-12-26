@@ -49,32 +49,38 @@ function cost(e, mode) {
   return c;
 }
 
-/** Cheapest route between two places. mode: 'shortest' | 'covered' | 'stepfree'. */
-export function findRoute(g, from, to, mode = 'shortest') {
-  // w: doors tagged for wheelchairs (1 yes, 2 no). Skip the "no" doors for the low-step route when there is another.
-  const ends = p => {
-    if (mode === 'covered' && p.h !== undefined) return [...p.d, p.h];
-    const ok = mode === 'stepfree' && p.w ? p.d.filter(d => p.w[d] !== 2) : p.d;
-    return ok.length ? ok : p.d;
-  };
-  const goal = new Set(ends(to)), best = new Map(), via = new Map(), heap = [];
+// w: doors tagged for wheelchairs (1 yes, 2 no). Skip the "no" doors for the low-step route when there is another.
+function ends(p, mode) {
+  if (mode === 'covered' && p.h !== undefined) return [...p.d, p.h];
+  const ok = mode === 'stepfree' && p.w ? p.d.filter(d => p.w[d] !== 2) : p.d;
+  return ok.length ? ok : p.d;
+}
+/** Dijkstra from a place. Stops at the first node in goal; without a goal it covers everything. */
+function explore(g, from, mode, goal) {
+  const best = new Map(), via = new Map(), heap = [];
   const push = (c, n) => { heap.push([c, n]); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => {
     const top = heap[0], last = heap.pop();
     if (heap.length) { heap[0] = last; let i = 0; for (;;) { let m = i, l = 2 * i + 1; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (l + 1 < heap.length && heap[l + 1][0] < heap[m][0]) m = l + 1; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } }
     return top;
   };
-  for (const n of ends(from)) { best.set(n, 0); push(0, n); }
+  for (const n of ends(from, mode)) { best.set(n, 0); push(0, n); }
   let end = -1;
   while (heap.length) {
     const [c, n] = pop();
     if (c > best.get(n)) continue;
-    if (goal.has(n)) { end = n; break; }
+    if (goal?.has(n)) { end = n; break; }
     for (const e of g.adj[n]) {
       const m = e.a === n ? e.b : e.a, d = c + cost(e, mode);
       if (d < (best.get(m) ?? Infinity)) { best.set(m, d); via.set(m, [e, n]); push(d, m); }
     }
   }
+  return { best, via, end };
+}
+
+/** Cheapest route between two places. mode: 'shortest' | 'covered' | 'stepfree'. */
+export function findRoute(g, from, to, mode = 'shortest') {
+  const { via, end } = explore(g, from, mode, new Set(ends(to, mode)));
   if (end < 0) return null;
   const legs = [];
   for (let n = end; via.has(n);) { const [e, p] = via.get(n); legs.unshift({ e, pts: e.a === p ? e.pts : [...e.pts].reverse() }); n = p; }
@@ -110,6 +116,18 @@ export function findTrip(g, places, mode = 'shortest') {
   }
   const len = sum('len'), crossings = sum('crossings');
   return { from: places[0], to: places.at(-1), mode, legs: parts.flatMap(r => r.legs), pts, door: parts.at(-1).door, len, crossings, minutes: Math.max(1, Math.round((len / PACE + crossings * CROSSING_WAIT) / 60)), covered: sum('covered'), steps: sum('steps'), unconfirmed: parts.some(r => r.unconfirmed), directions: steps, stops };
+}
+
+/** The places closest on foot, nearest first: [{ p, len, minutes }]. */
+export function nearest(g, from, places, mode = 'shortest') {
+  const { best, via } = explore(g, from, mode), out = [];
+  for (const p of places) {
+    if (from.b >= 0 && from.b === p.b) { out.push({ p, len: 0, minutes: 0 }); continue; }
+    const end = ends(p, mode).filter(n => best.has(n)).sort((a, b) => best.get(a) - best.get(b))[0]; if (end === undefined) continue;
+    let len = 0, wait = 0, was = -1; for (let n = end; via.has(n);) { const [e, q] = via.get(n); len += e.len; if (e.kind === KIND.crossing && was !== KIND.crossing) wait += CROSSING_WAIT; was = e.kind; n = q; }
+    out.push({ p, len, minutes: Math.max(1, Math.round((len / PACE + wait) / 60)), cost: best.get(end) });
+  }
+  return out.sort((a, b) => (a.cost || 0) - (b.cost || 0));
 }
 
 function directions(legs, g, from, to) {

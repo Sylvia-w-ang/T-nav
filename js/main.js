@@ -1,7 +1,8 @@
-import { buildGraph, findTrip, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=b560fa51';
-import { createScene, shared } from './scene.js?v=b560fa51';
-import { createLabels } from './labels.js?v=b560fa51';
-import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=b560fa51';
+import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=fe5d8661';
+import { createScene, shared } from './scene.js?v=fe5d8661';
+import { KINDS, createSpots, createMarkers } from './nearby.js?v=fe5d8661';
+import { createLabels } from './labels.js?v=fe5d8661';
+import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=fe5d8661';
 
 const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
@@ -56,7 +57,8 @@ function start(data, cfg, link) {
   const byKey = new Map(data.places.map(p => [p.key, p])), byB = new Map(); for (const p of data.places) if (p.b >= 0 && !byB.has(p.b)) byB.set(p.b, p);
   // The trip: rows[0] is the start, the others are destinations in order. A row may be empty.
   const MOST = 9, rows = [{ p: null }, { p: null }], stops = () => rows.slice(1).map(r => r.p).filter(Boolean);
-  const st = { get from() { return rows[0].p; }, get to() { return stops().at(-1) || null; }, broken: null, prog: 0, mode: $('modes').querySelector('[aria-pressed=true]').dataset.m, route: null, sel: null, nav: false, me: null };
+  const st = { get from() { return rows[0].p; }, get to() { return stops().at(-1) || null; }, broken: null, prog: 0, mode: $('modes').querySelector('[aria-pressed=true]').dataset.m, route: null, sel: null, find: null, nav: false, me: null };
+  const spots = createSpots(data, graph, byB), marks = createMarkers($('marks'), S, p => { st.sel = p; paint(); });
   S.links.fill(graph.edges, new Set(data.places.map(p => p.h)));
 
   const C = createControls($('view'), S, world, {
@@ -70,8 +72,9 @@ function start(data, cfg, link) {
   // ---- state → screen ----
   const label = p => (p.code ? p.code + (p.room ? ' ' + p.room : '') + '  ' : '') + p.n;
   const rowOf = w => (w === 'from' ? 0 : w === 'to' ? rows.length - 1 : w);
-  function setPlace(w, p, quiet) { const r = rows[rowOf(w)]; r.p = p; r.el.value = p ? label(p) : ''; st.sel = null; if (!quiet) reroute(true); }
+  function setPlace(w, p, quiet) { const r = rows[rowOf(w)]; r.p = spots.ready(p); st.find = null; r.el.value = p ? label(p) : ''; st.sel = null; if (!quiet) reroute(true); }
   function reroute(fit) {
+    for (const q of rows) spots.ready(q.p);
     C.stop(); st.nav = st.resume = false; st.prog = 0; $('banner').hidden = true;
     const { from, to } = st, t = from && to ? findTrip(graph, [from, ...stops()], st.mode) : null; st.route = t?.pts ? t : null; st.same = !!t?.same; st.broken = t?.broken || null;
     const mid = stops().slice(0, -1); shared.uVia.value = Array.from({ length: 8 }, (_, i) => (mid[i]?.b >= 0 ? mid[i].b : -9));
@@ -84,33 +87,65 @@ function start(data, cfg, link) {
   }
   const faceAlong = (pts, d) => { const p = pointAt(pts, d), q = pointAt(pts, d + 8); return Math.atan2(q[0] - p[0], -(q[1] - p[1])); };
   const phone = () => innerWidth <= 760;
-  function frame() { C.fit(st.route.pts, phone() ? { l: 20, r: 20, t: $('panel').offsetHeight + $('bar').offsetHeight + 30, b: $('card').offsetHeight + 60 } : { l: 385, r: 80, t: 80, b: 60 }); }
+  const pads = () => (phone() ? { l: 20, r: 20, t: $('panel').offsetHeight + $('bar').offsetHeight + 30, b: $('card').offsetHeight + 60 } : { l: 385, r: 80, t: 80, b: 60 });
+  function frame() { C.fit(st.route.pts, pads()); }
 
   function paint() {
-    const c = $('card'); c.replaceChildren(); c.hidden = false; const short = c.classList.contains('short');
+    const c = $('card'); c.replaceChildren(); c.hidden = false; c.classList.toggle('finding', !!st.find && !st.sel); const short = c.classList.contains('short');
     const acts = (...b) => { const d = el('div', 'acts'); for (const [t, f, cls, id] of b) { const x = el('button', cls, t); if (id) x.id = id; x.onclick = f; d.append(x); } c.append(d); return d; };
-    if (st.sel) {
+    if (st.sel?.spot) {
+      const p = st.sel, back = () => { st.sel = null; paint(); }; c.append(el('h2', p.n.length > 16 ? 'long' : '', p.n), el('p', 'sub', p.a)); for (const f of p.facts) c.append(el('p', 'note', f));
+      acts(['Go here', () => goTo(p), 'go'], ...(st.route ? [['Stop on the way', () => goTo(p, true)]] : []), [st.find ? 'Back to list' : 'Close', back]);
+    } else if (st.sel) {
       const p = st.sel; c.append(el('h2', '', p.code || p.n)); c.append(el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ') || 'Building'));
       acts(...(stops().length < 2 ? [['Go here', () => setPlace('to', p), 'go']] : []), ...(st.to ? [['Add stop', () => addStop(p), stops().length < 2 ? '' : 'go']] : []), ['Start here', () => setPlace('from', p)], ['Close', () => { st.sel = null; paint(); }]);
-    } else if (st.same) c.append(el('p', 'note', 'Start and destination are the same building. Pick another one to get a route.'));
+    } else if (st.find) {
+      const f = st.find, k = KINDS[f.kind], top = f.list.slice(0, 8); c.append(el('h2', 'long', `Nearest ${k.many}`), el('p', 'sub', f.hits.length ? `On foot from ${f.from}.` : 'None can be reached on foot from here.'));
+      const l = el('ul', 'near'); for (const h of top) { const li = el('li'), b = el('button'), d = el('div', '', h.p.n); d.append(el('small', '', h.same > 1 ? `${h.p.home?.n || h.p.a}, ${h.same} mapped` : h.p.a)); b.append(d, el('span', '', h.len ? `${h.minutes} min` : 'Here')); b.onclick = () => { st.sel = h.p; C.look(h.p.p[0] / 10, h.p.p[1] / 10, 260); paint(); }; li.append(b); l.append(li); } c.append(l);
+      if (f.kind === 'wc' || f.kind === 'water') c.append(el('p', 'note', `Only ${f.hits.length} are mapped on this campus. Other buildings may have ${k.many} that are missing here.`));
+      acts(['Close', () => find(null)]);
+    } else if (st.same && st.to.spot) c.append(el('p', 'note', `${st.to.n} is in the building you start from: ${st.to.a}.`));
+    else if (st.same) c.append(el('p', 'note', 'Start and destination are the same building. Pick another one to get a route.'));
     else if (st.broken) c.append(el('p', 'note', `No walking route is mapped between ${st.broken.map(p => p.code || p.n).join(' and ')}.`));
     else if (st.route) {
       const r = st.route, b = el('p', 'big'), one = (n, u) => { const s = el('span'); s.append(el('b', '', n), u); return s; }, [len, unit] = nice(r.len).split(' ');
       b.append(one(r.minutes, 'min'), one(len, unit)); c.append(b); const many = r.stops.length > 1; if (many) c.append(el('p', 'note', `${r.stops.length} stops: ${r.stops.map(s => s.p.code || s.p.n).join(', then ')}.`));
       const mine = st.to.key === 'here', room = st.to.room ? `Room ${st.to.room} is ${floorHint(st.to.room) || 'inside'}. ` : '';
-      if (!many) c.append(el('p', 'note', room + (mine ? 'Ends at your location.' : r.legs.at(-1)?.e.kind === KIND.link ? `Ends inside ${st.to.code || st.to.n}.` : st.to.near ? `Ends at the path closest to ${st.to.code || st.to.n}; its doors are not mapped.` : `Ends at a mapped door of ${st.to.code || st.to.n}.`)));
+      if (!many) c.append(el('p', 'note', room + (mine ? 'Ends at your location.' : st.to.spot ? (st.to.home && !st.to.home.near ? `Ends at a door of ${st.to.home.code || st.to.home.n}. Look inside${st.to.a === st.to.home.n ? '' : ': ' + st.to.a.split(', ').at(-1)}.` : 'Ends at the path closest to it.') : r.legs.at(-1)?.e.kind === KIND.link ? `Ends inside ${st.to.code || st.to.n}.` : st.to.near ? `Ends at the path closest to ${st.to.code || st.to.n}; its doors are not mapped.` : `Ends at a mapped door of ${st.to.code || st.to.n}.`)));
       if (r.mode === 'covered') c.append(el('p', 'note', r.covered > 5 ? `About ${nice(r.covered)} of it is indoors or under cover.` : 'No indoor or covered stretch helps on this trip.'));
       if (r.mode === 'stepfree') c.append(el('p', r.steps ? 'note warn' : 'note', r.steps ? `No route without steps is mapped here. This one has ${r.steps === 1 ? 'one flight' : r.steps + ' flights'}.` : 'No mapped steps. ' + ['Ramps, kerbs and door types are not checked.', 'The door is mapped as wheelchair accessible. Slopes and kerbs are not checked.', 'The only mapped door is marked not wheelchair accessible.'][r.door]));
       else if (r.steps) c.append(el('p', 'note', r.steps === 1 ? 'Has one flight of steps.' : `Has ${r.steps} flights of steps.`));
       if (r.unconfirmed) c.append(el('p', 'note warn', 'Part of the indoor way is assumed, not confirmed. Doors may be locked.'));
-      acts([C.auto ? 'Pause' : 'Show me', play, 'go', 'play'], ['Walk it', walkIt], ['Copy link', copy], ['Clear', () => { rows.splice(0, rows.length, { p: null }, { p: null }); drawRows(); reroute(); }]);
+      acts([C.auto ? 'Pause' : 'Show me', play, 'go', 'play'], ['Walk it', walkIt], ['Copy link', copy], ['Clear', () => { rows.splice(0, rows.length, { p: null }, { p: null }); st.find = null; drawRows(); reroute(); }]);
       const more = el('button', '', short ? 'Steps' : 'Hide steps'); more.id = 'more'; more.onclick = () => { c.classList.toggle('short'); more.textContent = c.classList.contains('short') ? 'Steps' : 'Hide steps'; sizes(); }; c.querySelector('.acts').append(more);
       const ol = el('ol'); for (const d of r.directions) { const li = el('li', d.arrive ? 'stop' : d.inside ? 'in' : ''), k = el('button', '', d.arrive ? `${d.arrive}. ${d.text}` : d.text); k.append(el('span', '', d.arrive ? (d.minutes ? d.minutes + ' min' : 'No walk') : nice(d.len))); k.onclick = () => { const p = pointAt(r.pts, d.at); if (C.mode === 'walk') C.place(p[0], p[1], faceAlong(r.pts, d.at)); else C.look(p[0], p[1], 220); }; li.append(k); ol.append(li); } c.append(ol);
     } else if (st.from || st.to) { const p = st.to || st.from; c.append(el('h2', '', p.code || p.n), el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ')), el('p', 'note', st.to ? 'Pick a starting point to get a route.' : 'Pick a destination to get a route.')); }
     else c.hidden = true;
+    for (const b of $('near').children) b.setAttribute('aria-pressed', st.find?.kind === b.dataset.k);
+    const trip = stops().filter(p => p.spot), near = st.find ? st.find.hits.slice(0, 40).filter(h => !trip.includes(h.p) && h.p !== st.sel) : []; if (rows[0].p?.spot) trip.unshift(rows[0].p); if (st.sel?.spot && !trip.includes(st.sel)) trip.unshift(st.sel);
+    marks.set([...trip.map(p => ({ p, text: p.n, main: true })), ...near.map(h => ({ p: h.p }))]);
     sizes();
   }
   function sizes() { const s = document.documentElement.style; s.setProperty('--bar-h', $('bar').offsetHeight + 'px'); s.setProperty('--panel-h', $('panel').offsetHeight + 'px'); s.setProperty('--card-h', ($('card').hidden ? 0 : $('card').offsetHeight) + 'px'); }
+
+  // ---- find the nearest ----
+  const standing = () => pointPlace(graph, [C.walk.x, -C.walk.z], { key: 'stand', n: 'Where the walker is', a: 'On the map' });
+  function find(kind) {
+    st.sel = null; if (!kind || st.find?.kind === kind) { st.find = null; paint(); return; } closeList();
+    // Measure from the walker while walking, else the chosen start, else this device, else the walker if they were put somewhere, else the middle of the view.
+    const walking = C.mode === 'walk', at = walking ? standing() : st.from || st.here || (st.placed ? standing() : pointPlace(graph, [C.goal.x, -C.goal.z], { key: 'middle', n: 'the middle of the map', a: '' }));
+    const hits = nearest(graph, at, spots.list.filter(p => p.kind === kind).map(spots.ready), st.mode); const seen = new Map(), list = hits.filter(h => { const k = h.p.b >= 0 && (kind === 'wc' || kind === 'water') ? h.p.b : h.p.key; seen.set(k, (seen.get(k) || 0) + 1); return seen.get(k) === 1; }); for (const h of list) h.same = seen.get(h.p.b) || 1; // one line per building
+    st.find = { kind, hits, list, at, from: at.key === 'stand' ? 'where the walker is' : at.key === 'here' ? 'your location' : at.code || at.n };
+    $('card').classList.remove('short'); paint();
+    if (!walking && hits.length) { const pts = [[at.p[0] / 10, at.p[1] / 10], ...hits.slice(0, 5).map(h => [h.p.p[0] / 10, h.p.p[1] / 10])]; C.fit(pts, pads()); }
+  }
+  /** Route to a found place. way: keep the trip and visit it first. */
+  function goTo(p, way) {
+    const at = st.find?.at, walking = C.mode === 'walk', ahead = way ? (st.nav ? st.route.stops.filter(s => s.at > st.prog + 8).map(s => s.p) : stops()) : [];
+    const from = walking ? standing() : st.from || (at && at.key !== 'middle' ? at : null); if (ahead.length > MOST - 2) { note(`A trip can have up to ${MOST - 1} destinations.`); return; }
+    st.find = null; rows.splice(0, rows.length, { p: from }, { p }, ...ahead.map(p => ({ p }))); drawRows(); st.sel = null; if (phone()) $('card').classList.add('short'); reroute(true); if (!from) rows[0].el.focus();
+  }
+  $('near').replaceChildren(...Object.entries(KINDS).map(([k, v]) => { const b = el('button'); b.dataset.k = k; b.setAttribute('aria-pressed', false); b.setAttribute('aria-label', `Nearest ${v.many}`); b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${v.icon}"/></svg>`; b.append(k === 'water' ? 'Water' : v.one); b.onclick = () => find(k); return b; }));
 
   // ---- drop the walker anywhere ----
   let arming = false;
@@ -178,28 +213,30 @@ function start(data, cfg, link) {
 
   // ---- links: #route-BA-to-SS-room-2117-to-RL-covered, #RL, #route-here-to-SS-to-RL ----
   // Only "Copy link" makes one. The address bar never holds a route, so a reload always starts empty.
+  const own = p => p?.key === 'here' || p?.key === 'stand'; // means nothing to anyone else
   const ref = p => p.key + (p.room ? '-room-' + p.room : '');
   function shareHash() { // your own location is left out: the destination is shared alone
-    const a = st.from?.key === 'here' ? null : st.from, to = stops().filter(p => p.key !== 'here').map(ref), m = st.mode === 'shortest' ? '' : '-' + st.mode;
+    const a = own(st.from) ? null : st.from, to = stops().filter(p => !own(p)).map(ref), m = st.mode === 'shortest' ? '' : '-' + st.mode;
     const id = data.id === 'stg' ? '' : data.id + '-';
     return !to.length ? '#' + data.id : a || to.length > 1 ? `#${id}route-${[a ? ref(a) : 'here', ...to].join('-to-')}${m}` : `#${id}${to[0]}${m}`;
   }
   function readLink(link) {
     const h = link.replace(/^route-/, ''); if (!h) return false;
-    const m = h.match(/^(.*?)(?:-(covered|stepfree))?$/), get = s => { const [, k, room] = s.match(/^(.*?)(?:-room-(\w+))?$/), p = byKey.get(k) || byKey.get(k.toUpperCase()); return p && (room ? { ...p, room: room.toUpperCase() } : p); };
+    const m = h.match(/^(.*?)(?:-(covered|stepfree))?$/), get = s => { const [, k, room] = s.match(/^(.*?)(?:-room-(\w+))?$/), p = byKey.get(k) || byKey.get(k.toUpperCase()) || spots.byKey.get(k); return p && (room ? { ...p, room: room.toUpperCase() } : p); };
     const all = m[1].split('-to-').slice(0, MOST), found = all.map(get), alone = all.length === 1, to = (alone ? found : found.slice(1)).filter(Boolean); if (!to.length) return false;
     setMode(m[2] || 'shortest', true); rows.splice(0, rows.length, { p: alone ? null : found[0] || null }, ...to.map(p => ({ p }))); drawRows(); reroute(true); return true;
   }
-  function setMode(m, quiet) { st.mode = m; for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.m === m); if (!quiet) reroute(true); }
+  function setMode(m, quiet) { st.mode = m; for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.m === m); if (quiet) return; const k = st.find?.kind; reroute(!k); if (k) { st.find = null; find(k); } }
 
   // ---- search fields ----
   let field = null, hits = [], cur = 0;
+  const everything = [...data.places, ...spots.list];
   const popular = cfg.popular.map(k => byKey.get(k)).filter(Boolean);
   function openList(n) {
-    field = n; const i = rows[n].el, q = i.value, typed = q && !(rows[n].p && q === label(rows[n].p)); hits = typed ? search(data.places, q) : [st.here, ...popular].filter(Boolean); cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
+    field = n; const i = rows[n].el, q = i.value, typed = q && !(rows[n].p && q === label(rows[n].p)); hits = typed ? search(everything, q) : [st.here, ...popular].filter(Boolean); cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
     l.style.top = i.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top + 'px'; i.setAttribute('aria-expanded', 'true');
     if (!hits.length) l.append(el('li', 'none', `Nothing matches "${q}". Try a code like BA, or a name.`));
-    hits.forEach((p, i) => { const li = el('li'); li.id = 'opt' + i; li.setAttribute('role', 'option'); li.append(el('b', '', p.code || (p.ttc ? 'TTC' : p.key === 'here' ? 'You' : ''))); const d = el('div', '', p.n); d.append(el('small', '', p.room ? `Room ${p.room}, ${floorHint(p.room) || p.a}` : p.a)); li.append(d); li.onpointerdown = e => { e.preventDefault(); choose(i); }; l.append(li); }); mark();
+    hits.forEach((p, i) => { const li = el('li'); li.id = 'opt' + i; li.setAttribute('role', 'option'); li.append(el('b', '', p.code || (p.ttc ? 'TTC' : p.key === 'here' ? 'You' : p.spot && !p.n.startsWith(KINDS[p.kind].one) ? KINDS[p.kind].one : ''))); const d = el('div', '', p.n); d.append(el('small', '', p.room ? `Room ${p.room}, ${floorHint(p.room) || p.a}` : p.a)); li.append(d); li.onpointerdown = e => { e.preventDefault(); choose(i); }; l.append(li); }); mark();
   }
   function mark() { [...$('list').children].forEach((li, i) => li.setAttribute('aria-selected', i === cur && !!hits.length)); if (hits.length) { rows[field].el.setAttribute('aria-activedescendant', 'opt' + cur); $('list').children[cur].scrollIntoView({ block: 'nearest' }); } }
   function closeList() { if (field === null) return; const i = rows[field]?.el; $('list').hidden = true; i?.setAttribute('aria-expanded', 'false'); i?.removeAttribute('aria-activedescendant'); field = null; }
@@ -252,7 +289,7 @@ function start(data, cfg, link) {
   addEventListener('keydown', e => {
     if (e.target.matches('input:not([type=range])') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === '/') { e.preventDefault(); if (C.mode === 'walk' && phone()) view('map'); $('to').focus(); } else if (e.code === 'KeyM') C.mode === 'map' ? enterWalk() : view('map'); else if (e.code === 'KeyT') links(); else if (e.key === '[' || e.key === ']') setPace(+$('pace').value + (e.key === ']' ? 8 : -8));
-    else if (e.code === 'Space' && C.auto && !e.target.matches('button')) { e.preventDefault(); play(); } else if (e.key === 'Escape') { if (arming) arm(false); else if (C.auto) { C.stop(); paint(); } else if (st.sel) { st.sel = null; paint(); } else if (C.mode === 'walk') view('map'); }
+    else if (e.code === 'Space' && C.auto && !e.target.matches('button')) { e.preventDefault(); play(); } else if (e.key === 'Escape') { if (arming) arm(false); else if (C.auto) { C.stop(); paint(); } else if (st.sel) { st.sel = null; paint(); } else if (st.find) find(null); else if (C.mode === 'walk') view('map'); }
   }, { signal });
 
   // ---- 2D and 3D ----
@@ -304,7 +341,7 @@ function start(data, cfg, link) {
     if (closed) return;
     const dt = Math.min((now - t0) / 1000, 0.1); t0 = now; C.step(dt); shared.uMe.value.set(C.walk.x, 1.5, C.walk.z); if (!still.matches) shared.uTime.value = now / 1000 % 1000;
     if (st.nav && now - last > 120) { last = now; banner(); }
-    S.camera.updateMatrixWorld(); if (C.mode === 'map') person(); labels(W, H, { trip: [st.from, ...stops()].map(p => p?.key || '').join('|'), walking: C.mode === 'walk' && look !== '2d', focus: C.walk }); $('needle').style.rotate = C.map.yaw + 'rad';
+    S.camera.updateMatrixWorld(); if (C.mode === 'map') person(); labels(W, H, { trip: [st.from, ...stops()].map(p => p?.key || '').join('|'), walking: C.mode === 'walk' && look !== '2d', focus: C.walk }); marks.update(W, H, C.mode === 'walk' && look !== '2d' ? C.walk : null); $('needle').style.rotate = C.map.yaw + 'rad';
     S.renderer.render(S.scene, S.camera);
     slow = dt > 0.045 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); slow = 0; resize(); } // keep weak phones smooth
     requestAnimationFrame(tick);
@@ -315,7 +352,7 @@ function start(data, cfg, link) {
   requestAnimationFrame(tick); $('boot').classList.add('off'); window.repaired(); document.fonts?.ready.then(sizes);
   window.campus = { C, S, st, view, play, data, get look() { return look; } }; // handy in the console, and used by the browser check
   return {
-    locate, busy: () => !!(st.from || st.to || st.placed || field !== null),
+    locate, busy: () => !!(st.from || st.to || st.placed || st.find || field !== null),
     close() { closed = true; over.abort(); C.stop(); closeList(); if (watch !== null) navigator.geolocation.clearWatch(watch); S.renderer.dispose(); S.renderer.forceContextLoss(); },
   };
 }

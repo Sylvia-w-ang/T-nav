@@ -1,6 +1,6 @@
 // Everything that is drawn in WebGL.
 import * as THREE from '../vendor/three.module.min.js';
-import { COVERED, UNCONFIRMED, KIND } from './router.js?v=b560fa51';
+import { COVERED, UNCONFIRMED, KIND } from './router.js?v=fe5d8661';
 
 const PALE = ['#e4dfd3', '#dcd6c9', '#e8e4da', '#d8d5cd'], STONE = ['#c7a27f', '#b87a5e', '#cdb591', '#bdb3a2', '#c9beaa', '#ad6a52'];
 const GROUND = { grass: '#a9c67c', bed: '#8db36b', parking: '#c3bfb6', pitch: '#7fb489', plaza: '#ddd2bd', water: '#7fb6cf', road: '#8f9296', tram: '#6d7075', foot: '#eadfc9', cross: '#f7f3ea' };

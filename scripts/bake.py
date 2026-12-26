@@ -330,6 +330,20 @@ for q in places:
         for s in solids:
             if s['b'] == q['b']: s['c'] = ov['colours'][q['key']]
 out = dict(id=ID, core=CFG['core'], origin=[LON, LAT], kx=KX, ky=KY, buildings=buildings, solids=solids, places=places, nodes=dm([nodes[k] for k in keep]), names=names, edges=out_edges, ground=ground, trees=trees, streets=streets, release='2026-12-16')
+# Washrooms, food, coffee and drinking water. b is the building one is inside, or -1.
+spots = []
+for s in sorted(osm['spots'], key=lambda s: s['id']):
+    g = proj(Point(*s['at']))
+    if not g.within(CORE): continue
+    twin = next((q for q in spots if q['k'] == s['k'] and q['l'] == s['l'] and (q['n'] == s['n'] or q['n'].split()[:2] == s['n'].split()[:2]) and math.dist(q['p'], dm([(g.x, g.y)])) < (150 if s['k'] == 'wc' else 400 if s['n'] else 60)), None)
+    if twin:  # the men's room next to the women's, or one cafe mapped twice
+        twin['i'] = ', '.join(sorted({*filter(None, twin['i'].split(', ')), *filter(None, s['i'].split(', '))})); twin['w'] = twin['w'] or s['w']; twin['o'] = twin['o'] or s['o']; continue
+    b = next((int(i) for i in btree.query(g) if blds[i][0].contains(g)), -1)
+    if b < 0: b = next((int(i) for i in btree.query(g.buffer(3)) if blds[i][0].distance(g) < 1.5), -1)
+    spots.append({**{k: v for k, v in s.items() if k != 'at'}, 'p': dm([(g.x, g.y)]), 'b': b})
+out['spots'] = [{k: v for k, v in s.items() if v not in ('', False) or k in ('n',)} for s in spots]
+from collections import Counter
+print('spots', Counter(s['k'] for s in spots), 'inside', sum(s['b'] >= 0 for s in spots))
 json.dump(out, open(os.path.join(ROOT, f'data/{ID}.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
 print({k: len(v) for k, v in out.items() if hasattr(v, '__len__')}, os.path.getsize(os.path.join(ROOT, f'data/{ID}.json')) // 1024, 'KB')
 print('coded', sum(1 for q in places if q['code']), 'with mapped doors', sum(1 for q in places if q['code'] and not q.get('near')))
