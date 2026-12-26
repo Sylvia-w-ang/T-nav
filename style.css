@@ -20,7 +20,10 @@ h1{margin:0 0 12px;font-size:23px;line-height:1.1;font-weight:800;letter-spacing
 .fields input::placeholder{color:#66738a;font-weight:400}
 #swap{grid-column:3;grid-row:1/3;width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
 #swap:hover{background:#ffffff1f}
-#modes{display:grid;grid-template-columns:repeat(3,1fr);margin-top:12px;border-radius:6px;background:#0a2145;padding:3px}
+#modes,#campus{display:grid;grid-template-columns:repeat(3,1fr);margin-top:12px;border-radius:6px;background:#0a2145;padding:3px}
+#campus{margin:0 0 12px;background:none;padding:0;gap:4px;border-bottom:1px solid #ffffff2e;border-radius:0}
+#campus button{height:40px;font-size:15px;font-weight:600;padding-top:3px;color:#c4d3ea;border-bottom:3px solid #0000}
+#campus button[aria-pressed=true]{color:#fff;border-color:#ffb81c}
 #modes button{height:40px;border-radius:4px;font-size:14px;font-weight:600;padding-top:3px;color:#d4dff0}
 #modes button[aria-pressed=true]{background:#fff;color:var(--navy)}
 #list{position:absolute;left:12px;right:12px;margin:4px 0 0;padding:4px;list-style:none;background:#fff;color:var(--ink);border-radius:8px;box-shadow:0 10px 30px #0a214566;max-height:min(380px,50vh);overflow-y:auto;z-index:9}
@@ -78,7 +81,7 @@ body.walk #zin,body.walk #zout,body.walk #north{display:none}
 @media(pointer:coarse){body.walk #stick{display:block}}
 @media(max-width:760px){
   #panel{left:8px;right:8px;width:auto;top:calc(8px + var(--safe-t));padding:10px 8px 8px 12px}h1{display:none}
-  .fields{gap:6px 4px}#modes{margin:8px 4px 0 0}#modes button{height:44px}
+  .fields{gap:6px 4px}#modes{margin:8px 4px 0 0}#modes button{height:44px}#campus{margin:-6px 4px 8px 0}
   #views{top:calc(var(--panel-h,170px) + 16px + var(--safe-t));right:8px}#legend{top:calc(var(--panel-h,170px) + 74px + var(--safe-t));right:8px}
   #card{left:8px;right:8px;width:auto;top:auto;bottom:calc(8px + var(--safe-b));padding:12px 14px;max-height:52%}
   #card.short ol{display:none}#more{display:block}.acts{margin-top:10px;gap:6px}.acts button{padding:3px 8px 0;font-size:14px}

@@ -7,18 +7,53 @@ const $ = id => document.getElementById(id), body = document.body, el = (t, c, s
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
 const nice = m => (m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(5, Math.round(m / 5) * 5) + ' m');
 
-async function load() {
-  const r = await fetch('data/campus.json'); if (!r.ok) throw Error(r.status);
+// ---- which campus ----
+const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+const clearHash = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ } };
+let campuses, app = null, fix = null, turn = 0, chosen = false;
+
+async function json(url, onBytes) {
+  const r = await fetch(url); if (!r.ok) throw Error(r.status);
   const rd = r.body.getReader(), parts = []; let n = 0;
-  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; $('pct').textContent = (n / 1e6).toFixed(1) + ' MB'; }
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; onBytes?.(n); }
   return JSON.parse(await new Blob(parts).text());
 }
-load().then(start).catch(e => { console.error(e); fail(/webgl/i.test(e.message) ? 'This map needs WebGL, and this browser has it turned off.' : 'The campus data did not load. Check your connection and reload.'); });
+/** Show a campus. link: the rest of a shared link, such as "route-BA-to-RL". */
+async function open(id, link = '') {
+  const mine = ++turn, name = campuses[id].name; $('boot').classList.remove('off'); $('boot').firstElementChild.replaceChildren(`Loading ${name} `, Object.assign(el('span'), { id: 'pct' }));
+  for (const b of $('campus').children) b.setAttribute('aria-pressed', b.dataset.c === id);
+  try {
+    const data = await json(`data/${id}.json`, n => { if (mine === turn) $('pct').textContent = (n / 1e6).toFixed(1) + ' MB'; }); if (mine !== turn) return;
+    app?.close(); app = null; store('campus', id); app = start(data, campuses[id], link); if (fix) app.locate(fix);
+  } catch (e) { if (mine !== turn) return; console.error(e); fail(/webgl/i.test(e.message) ? 'This map needs WebGL, and this browser has it turned off.' : 'The campus data did not load. Check your connection and reload.'); }
+}
+const metres = (c, g) => [(g.coords.longitude - c.origin[0]) * 111320 * Math.cos(c.origin[1] * Math.PI / 180), (g.coords.latitude - c.origin[1]) * 111132];
+/** Links look like #RL, #route-BA-to-SS-covered, #utm or #utsc-route-IC-to-SW. No campus means St. George. */
+function parse(raw) { const [, id, rest] = raw.match(/^(?:(stg|utm|utsc)(?:-|$))?(.*)$/); return raw && raw !== 'BA-to-RL' ? { id: id || 'stg', rest } : null; } // early versions put BA-to-RL in everyone's address bar
+const pol = document.permissionsPolicy || document.featurePolicy, canLocate = !!navigator.geolocation && isSecureContext && (pol ? pol.allowsFeature('geolocation') : window.top === window);
 
-function start(data) {
+async function boot() {
+  campuses = await json('data/campuses.json');
+  $('campus').append(...Object.entries(campuses).map(([id, c]) => { const b = el('button', '', c.name); b.dataset.c = id; b.onclick = () => { if (b.getAttribute('aria-pressed') !== 'true') { chosen = true; open(id); } }; return b; }));
+  const reload = performance.getEntriesByType('navigation')[0]?.type === 'reload', read = () => { const h = parse(decodeURIComponent(location.hash.slice(1))); if (location.hash) clearHash(); return h; };
+  const link = read(), first = reload ? null : link, last = store('campus'); chosen = !!first;
+  addEventListener('hashchange', () => { const h = read(); if (h) { chosen = true; open(h.id, h.rest); } });
+  if (canLocate) navigator.geolocation.getCurrentPosition(g => {
+    if (g.coords.accuracy > 200) return; const at = Object.keys(campuses).find(id => onCampus(campuses[id].core, ...metres(campuses[id], g))); if (!at) return; fix = g;
+    const shown = $('campus').querySelector('[aria-pressed=true]').dataset.c;
+    if (at !== shown && !chosen && !app?.busy()) open(at); else if (at === shown) app?.locate(g);
+  }, () => {}, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+  await open(first?.id || (campuses[last] ? last : 'stg'), first?.rest);
+}
+boot().catch(e => { console.error(e); fail('The campus data did not load. Check your connection and reload.'); });
+
+function start(data, cfg, link) {
+  const over = new AbortController(), { signal } = over; let closed = false;
+  $('view').replaceWith($('view').cloneNode()); $('labels').replaceChildren(); $('view').setAttribute('aria-label', `3D map of the ${cfg.name} campus`);
+  $('from').value = $('to').value = ''; $('v-links').setAttribute('aria-pressed', false); $('legend').hidden = true; $('ghost').hidden = true; $('person').style.visibility = '';
   const graph = buildGraph(data), S = createScene($('view'), data), world = createWorld(data, graph), labels = createLabels($('labels'), data, S);
   const byKey = new Map(data.places.map(p => [p.key, p])), byB = new Map(); for (const p of data.places) if (p.b >= 0 && !byB.has(p.b)) byB.set(p.b, p);
-  const st = { from: null, to: null, mode: 'shortest', route: null, sel: null, nav: false, me: null };
+  const st = { from: null, to: null, mode: $('modes').querySelector('[aria-pressed=true]').dataset.m, route: null, sel: null, nav: false, me: null };
   S.links.fill(graph.edges, new Set(data.places.map(p => p.h)));
 
   const C = createControls($('view'), S, world, {
@@ -27,7 +62,7 @@ function start(data) {
     pick: (b, at) => { closeList(); if (arming) { if (at) dropAt(at); return; } const p = byB.get(b); if (!p) { if (st.sel) { st.sel = null; paint(); } return; } st.sel = p; paint(); },
     drop: at => dropAt(at, C.walk.yaw + Math.PI),
     auto: (on, arrived) => { const b = $('play'); if (b) b.textContent = on ? 'Pause' : 'Show me'; if (arrived) banner(); },
-  });
+  }, { view: cfg.view, signal });
 
   // ---- state → screen ----
   const label = p => (p.code ? p.code + (p.room ? ' ' + p.room : '') + '  ' : '') + p.n;
@@ -140,12 +175,11 @@ function start(data) {
   const ref = p => p.key + (p.room ? '-room-' + p.room : '');
   function shareHash() { // your own location is left out: the destination is shared alone
     const [a, b] = [st.from, st.to].map(p => (p && p.key !== 'here' ? p : null)), m = st.mode === 'shortest' ? '' : '-' + st.mode;
-    return a && b ? `#route-${ref(a)}-to-${ref(b)}${m}` : b ? `#${ref(b)}${m}` : '';
+    const id = data.id === 'stg' ? '' : data.id + '-';
+    return a && b ? `#${id}route-${ref(a)}-to-${ref(b)}${m}` : b ? `#${id}${ref(b)}${m}` : '#' + data.id;
   }
-  const clearHash = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ } };
-  function readHash() {
-    const raw = decodeURIComponent(location.hash.slice(1)), h = raw.replace(/^route-/, ''); if (!raw) return false; clearHash();
-    if (raw === 'BA-to-RL') return false; // early versions put this example in everyone's address bar
+  function readLink(link) {
+    const h = link.replace(/^route-/, ''); if (!h) return false;
     const m = h.match(/^(.*?)(?:-(covered|stepfree))?$/), get = s => { const [, k, room] = s.match(/^(.*?)(?:-room-(\w+))?$/), p = byKey.get(k) || byKey.get(k.toUpperCase()); return p && (room ? { ...p, room: room.toUpperCase() } : p); };
     const [a, b] = m[1].split('-to-').map(get); if (!a) return false;
     setMode(m[2] || 'shortest', true); if (b) { setPlace('from', a, true); setPlace('to', b); } else { setPlace('from', null, true); setPlace('to', a); } return true;
@@ -154,7 +188,7 @@ function start(data) {
 
   // ---- search fields ----
   let field = null, hits = [], cur = 0;
-  const popular = ['RL', 'BA', 'SS', 'MS', 'UC', 'GB', 'KS'].map(k => byKey.get(k)).filter(Boolean);
+  const popular = cfg.popular.map(k => byKey.get(k)).filter(Boolean);
   function openList(which) {
     field = which; const q = $(which).value, typed = q && !(st[which] && q === label(st[which])); hits = typed ? search(data.places, q) : [st.here, ...popular].filter(Boolean); cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
     l.style.top = $(which).getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top + 'px'; $(which).setAttribute('aria-expanded', 'true');
@@ -179,48 +213,48 @@ function start(data) {
     if (e.target.matches('input:not([type=range])') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === '/') { e.preventDefault(); if (C.mode === 'walk' && phone()) view('map'); $('to').focus(); } else if (e.code === 'KeyM') C.mode === 'map' ? enterWalk() : view('map'); else if (e.code === 'KeyT') links(); else if (e.key === '[' || e.key === ']') setPace(+$('pace').value + (e.key === ']' ? 8 : -8));
     else if (e.code === 'Space' && C.auto && !e.target.matches('button')) { e.preventDefault(); play(); } else if (e.key === 'Escape') { if (arming) arm(false); else if (C.auto) { C.stop(); paint(); } else if (st.sel) { st.sel = null; paint(); } else if (C.mode === 'walk') view('map'); }
-  });
+  }, { signal });
 
   // ---- touch joystick ----
   const sk = $('stick'), nub = sk.firstElementChild; let sid = null; const move = e => { const r = sk.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / 45, y = (e.clientY - r.top - r.height / 2) / 45; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } C.stick.x = x; C.stick.y = -y; C.stick.run = l > 1.25; nub.style.transform = `translate(${x * 34}px,${y * 34}px)`; };
   sk.onpointerdown = e => { sid = e.pointerId; sk.setPointerCapture(sid); move(e); }; sk.onpointermove = e => { if (e.pointerId === sid) move(e); }; sk.onpointerup = sk.onpointercancel = () => { sid = null; C.stick.x = C.stick.y = 0; nub.style.transform = ''; };
 
-  let detect = () => {};
   // ---- live location, only where the page is allowed to ask ----
-  const pol = document.permissionsPolicy || document.featurePolicy, embedded = window.top !== window;
-  if (navigator.geolocation && isSecureContext && (pol ? pol.allowsFeature('geolocation') : !embedded)) {
-    $('locate').hidden = false; let watch = null;
-    // Remember where the device is, if that is on campus and the fix is good enough to mean something.
-    function found(g) {
-      const x = (g.coords.longitude - data.origin[0]) * data.kx, y = (g.coords.latitude - data.origin[1]) * data.ky; if (!onCampus(x, y) || g.coords.accuracy > 200) return false;
-      st.here = pointPlace(graph, [x, y], { key: 'here', n: 'My location', a: 'From your device' }); S.pins[2].visible = true; S.pins[2].position.set(x, 0.4, -y); return true;
-    }
-    // On arrival, start from here unless a start was already chosen, typed or came with the link.
-    detect = () => navigator.geolocation.getCurrentPosition(g => {
-      if (!found(g)) return; const free = !st.from && !$('from').value.trim() && st.to?.key !== 'here';
-      if (!st.placed) C.place(...world.openSpot(st.here.p[0] / 10, st.here.p[1] / 10), Math.PI);
-      if (free) { setPlace('from', st.here, true); reroute(C.mode === 'map' && !arming); if (field === 'from') openList('from'); }
-    }, () => {}, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+  // Remember where the device is, if that is on campus and the fix is good enough to mean something.
+  function found(g) {
+    const [x, y] = metres(cfg, g); if (!onCampus(data.core, x, y) || g.coords.accuracy > 200) return false;
+    st.here = pointPlace(graph, [x, y], { key: 'here', n: 'My location', a: 'From your device' }); S.pins[2].visible = true; S.pins[2].position.set(x, 0.4, -y); return true;
+  }
+  // Start from here unless a start was already chosen, typed or came with the link.
+  function locate(g) {
+    if (!found(g)) return; const free = !st.from && !$('from').value.trim() && st.to?.key !== 'here';
+    if (!st.placed) C.place(...world.openSpot(st.here.p[0] / 10, st.here.p[1] / 10), Math.PI);
+    if (free) { setPlace('from', st.here, true); reroute(C.mode === 'map' && !arming); if (field === 'from') openList('from'); }
+  }
+  let watch = null;
+  if (canLocate) {
+    $('locate').hidden = false;
     $('locate').onclick = () => {
       if (watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; S.pins[2].visible = false; note('Location off'); return; } let first = true;
       watch = navigator.geolocation.watchPosition(g => {
-        const x = (g.coords.longitude - data.origin[0]) * data.kx, y = (g.coords.latitude - data.origin[1]) * data.ky; if (!onCampus(x, y)) { note("You're not on campus, so your location isn't used."); return; }
+        const [x, y] = metres(cfg, g); if (!onCampus(data.core, x, y)) { note(`You're not on the ${cfg.name} campus, so your location isn't used.`); return; }
         if (first && found(g) && !st.from && st.to?.key !== 'here') { setPlace('from', st.here, true); reroute(); }
         C.stop(); C.place(x, y, first ? C.walk.face : undefined); S.pins[2].visible = true; S.pins[2].position.set(x, 0.4, -y); if (first) { first = false; if (C.mode === 'map') C.look(x, y, 260); } banner();
       }, () => { note('Your location is not available. Check the browser permission.'); watch = null; }, { enableHighAccuracy: true });
     };
   }
-  function note(t) { $('banner').hidden = false; $('banner').children[0].textContent = t; $('banner').children[1].textContent = ''; setTimeout(() => { if (!st.nav) $('banner').hidden = true; }, 4000); }
+  function note(t) { $('banner').hidden = false; $('banner').children[0].textContent = t; $('banner').children[1].textContent = ''; setTimeout(() => { if (!st.nav && !closed) $('banner').hidden = true; }, 4000); }
 
   // ---- frame loop ----
   let W = 0, H = 0, t0 = performance.now(), slow = 0, ratio = Math.min(devicePixelRatio, 2); const still = matchMedia('(prefers-reduced-motion: reduce)');
   function resize() { const w = innerWidth, h = innerHeight; if (!w || !h) return; W = w; H = h; S.renderer.setPixelRatio(ratio); S.renderer.setSize(W, H, false); S.camera.aspect = W / H; S.camera.updateProjectionMatrix(); C.resize(W, H); sizes(); }
-  addEventListener('resize', () => { resize(); if (st.route && C.mode === 'map') frame(); }); resize();
+  addEventListener('resize', () => { resize(); if (st.route && C.mode === 'map') frame(); }, { signal }); resize();
   const v = new S.THREE.Vector3();
   function person() { // the walker's pin on the map
     v.set(C.walk.x, 0, C.walk.z).project(S.camera); $('person').style.translate = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 ? `${(v.x + 1) * W / 2}px ${(1 - v.y) * H / 2}px` : '-999px 0';
   }
   function tick(now) {
+    if (closed) return;
     const dt = Math.min((now - t0) / 1000, 0.1); t0 = now; C.step(dt); shared.uMe.value.set(C.walk.x, 1.5, C.walk.z); if (!still.matches) shared.uTime.value = now / 1000 % 1000;
     if (st.nav && now - last > 120) { last = now; banner(); }
     S.camera.updateMatrixWorld(); if (C.mode === 'map') person(); labels(W, H, { from: st.from, to: st.to, walking: C.mode === 'walk', focus: C.walk }); $('needle').style.rotate = C.map.yaw + 'rad';
@@ -229,8 +263,12 @@ function start(data) {
     requestAnimationFrame(tick);
   }
   if (phone()) $('card').classList.add('short');
-  C.place(...world.openSpot(-40, -165), Math.PI); // front campus, until someone moves them
-  view('map'); if (performance.getEntriesByType('navigation')[0]?.type === 'reload') clearHash(); else readHash(); Object.assign(C.map, C.goal); paint(); if (!st.from) detect();
-  addEventListener('hashchange', readHash); requestAnimationFrame(tick); $('boot').classList.add('off'); document.fonts?.ready.then(sizes);
-  window.campus = { C, S, st, view, play }; // handy in the console, and used by the browser check
+  C.place(...world.openSpot(...cfg.stand), Math.PI); // somewhere central, until someone moves them
+  view('map'); readLink(link); Object.assign(C.map, C.goal); paint();
+  requestAnimationFrame(tick); $('boot').classList.add('off'); document.fonts?.ready.then(sizes);
+  window.campus = { C, S, st, view, play, data }; // handy in the console, and used by the browser check
+  return {
+    locate, busy: () => !!(st.from || st.to || st.placed || field),
+    close() { closed = true; over.abort(); C.stop(); closeList(); if (watch !== null) navigator.geolocation.clearWatch(watch); S.renderer.dispose(); S.renderer.forceContextLoss(); },
+  };
 }

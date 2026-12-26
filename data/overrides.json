@@ -1,34 +1,354 @@
 {
-  "comment": "Hand corrections to the 2017 Cobalt building list, plus indoor links. Edit, then re-run scripts/bake.py.",
-  "skip": ["VI", "MF", "PL", "BI", "OG", "SG", "HU", "ZC", "SU", "CD", "SA", "CA"],
+ "comment": "Hand corrections to the 2017 Cobalt building list, plus indoor links, per campus. Edit, then re-run scripts/bake.py. add: codes newer than the list, matched to the OpenStreetMap building name.",
+ "stg": {
+  "skip": [
+   "VI",
+   "MF",
+   "PL",
+   "BI",
+   "OG",
+   "SG",
+   "HU",
+   "ZC",
+   "SU",
+   "CD",
+   "SA",
+   "CA"
+  ],
   "names": {
-    "CB": "Schwartz Reisman Innovation Campus", "CE": "Myhal Centre for Engineering Innovation",
-    "PG": "Physical Geography Building", "SM": "Gerstein Science Information Centre", "CM": "Student Commons",
-    "RL": "Robarts Library", "RB": "Thomas Fisher Rare Book Library", "DC": "Donnelly Centre",
-    "FI": "Fields Institute", "SO": "Louis B. Stewart Observatory", "WA": "123 St. George Street",
-    "IR": "Centre for Industrial Relations", "LG": "655 Spadina Avenue", "OI": "OISE",
-    "XG": "Daniels Architecture Commons", "FA": "720 Spadina Avenue", "OA": "263 McCaul Street",
-    "MU": "Munk School of Global Affairs", "MK": "Munk School at the Observatory", "LW": "Jackman Law Building",
-    "CX": "Communications House", "AB": "Astronomy & Astrophysics Building", "WE": "Wetmore Hall (New College)",
-    "WI": "Wilson Hall (New College)", "NR": "New College 45 Willcocks", "ED": "Dundas-Edward Centre", "M2": "MaRS Phase 2"
+   "CB": "Schwartz Reisman Innovation Campus",
+   "CE": "Myhal Centre for Engineering Innovation",
+   "PG": "Physical Geography Building",
+   "SM": "Gerstein Science Information Centre",
+   "CM": "Student Commons",
+   "RL": "Robarts Library",
+   "RB": "Thomas Fisher Rare Book Library",
+   "DC": "Donnelly Centre",
+   "FI": "Fields Institute",
+   "SO": "Louis B. Stewart Observatory",
+   "WA": "123 St. George Street",
+   "IR": "Centre for Industrial Relations",
+   "LG": "655 Spadina Avenue",
+   "OI": "OISE",
+   "XG": "Daniels Architecture Commons",
+   "FA": "720 Spadina Avenue",
+   "OA": "263 McCaul Street",
+   "MU": "Munk School of Global Affairs",
+   "MK": "Munk School at the Observatory",
+   "LW": "Jackman Law Building",
+   "CX": "Communications House",
+   "AB": "Astronomy & Astrophysics Building",
+   "WE": "Wetmore Hall (New College)",
+   "WI": "Wilson Hall (New College)",
+   "NR": "New College 45 Willcocks",
+   "ED": "Dundas-Edward Centre",
+   "M2": "MaRS Phase 2"
   },
-  "recode": {"CE": "MY", "CB": ""},
+  "recode": {
+   "CE": "MY",
+   "CB": ""
+  },
   "aliases": {
-    "RL": ["fort book", "john p robarts"], "CE": ["CE", "myhal"], "BA": ["computer science"], "SM": ["gerstein library"],
-    "SS": ["sid smith"], "CB": ["SRIC", "best institute"], "UC": ["laidlaw library"], "CH": ["con hall"],
-    "GO": ["goldring gym", "kinesiology"], "WS": ["athletic centre", "AC"], "MS": ["medicine"], "RT": ["rotman commerce"],
-    "HH": ["hart house gym"], "KS": ["bookstore", "health and wellness"], "EX": ["exam centre", "255 mccaul"], "BR": ["coop"]
+   "RL": [
+    "fort book",
+    "john p robarts"
+   ],
+   "CE": [
+    "CE",
+    "myhal"
+   ],
+   "BA": [
+    "computer science"
+   ],
+   "SM": [
+    "gerstein library"
+   ],
+   "SS": [
+    "sid smith"
+   ],
+   "CB": [
+    "SRIC",
+    "best institute"
+   ],
+   "UC": [
+    "laidlaw library"
+   ],
+   "CH": [
+    "con hall"
+   ],
+   "GO": [
+    "goldring gym",
+    "kinesiology"
+   ],
+   "WS": [
+    "athletic centre",
+    "AC"
+   ],
+   "MS": [
+    "medicine"
+   ],
+   "RT": [
+    "rotman commerce"
+   ],
+   "HH": [
+    "hart house gym"
+   ],
+   "KS": [
+    "bookstore",
+    "health and wellness"
+   ],
+   "EX": [
+    "exam centre",
+    "255 mccaul"
+   ],
+   "BR": [
+    "coop"
+   ]
   },
-  "colours": {"UC": "#c4a571", "RL": "#b5aea2", "CH": "#d3bf98", "KX": "#b9a888", "SM": "#c2ab84", "SS": "#c3bbac", "MS": "#c5bcab", "TC": "#c9b48c"},
+  "colours": {
+   "UC": "#c4a571",
+   "RL": "#b5aea2",
+   "CH": "#d3bf98",
+   "KX": "#b9a888",
+   "SM": "#c2ab84",
+   "SS": "#c3bbac",
+   "MS": "#c5bcab",
+   "TC": "#c9b48c"
+  },
   "links": [
-    {"a": "VC", "b": "NF", "kind": "tunnel", "source": "osm"},
-    {"a": "SF", "b": "PT", "kind": "bridge", "source": "osm"},
-    {"a": "MB", "b": "RS", "kind": "bridge", "source": "osm"},
-    {"a": "RL", "b": "RB", "kind": "inside", "source": "unconfirmed"},
-    {"a": "RL", "b": "BL", "kind": "inside", "source": "unconfirmed"},
-    {"a": "SF", "b": "GB", "kind": "inside", "source": "unconfirmed"},
-    {"a": "WB", "b": "PT", "kind": "inside", "source": "unconfirmed"},
-    {"a": "MS", "b": "DC", "kind": "inside", "source": "unconfirmed"},
-    {"a": "SI", "b": "CH", "kind": "inside", "source": "unconfirmed"}
+   {
+    "a": "VC",
+    "b": "NF",
+    "kind": "tunnel",
+    "source": "osm"
+   },
+   {
+    "a": "SF",
+    "b": "PT",
+    "kind": "bridge",
+    "source": "osm"
+   },
+   {
+    "a": "MB",
+    "b": "RS",
+    "kind": "bridge",
+    "source": "osm"
+   },
+   {
+    "a": "RL",
+    "b": "RB",
+    "kind": "inside",
+    "source": "unconfirmed"
+   },
+   {
+    "a": "RL",
+    "b": "BL",
+    "kind": "inside",
+    "source": "unconfirmed"
+   },
+   {
+    "a": "SF",
+    "b": "GB",
+    "kind": "inside",
+    "source": "unconfirmed"
+   },
+   {
+    "a": "WB",
+    "b": "PT",
+    "kind": "inside",
+    "source": "unconfirmed"
+   },
+   {
+    "a": "MS",
+    "b": "DC",
+    "kind": "inside",
+    "source": "unconfirmed"
+   },
+   {
+    "a": "SI",
+    "b": "CH",
+    "kind": "inside",
+    "source": "unconfirmed"
+   }
   ]
+ },
+ "utm": {
+  "skip": [
+   "NE",
+   "GF"
+  ],
+  "names": {
+   "KN": "Kaneff Centre and Innovation Complex",
+   "HB": "Terrence Donnelly Health Sciences Complex",
+   "CC": "Communication, Culture and Technology Building",
+   "IB": "Instructional Centre",
+   "WC": "Alumni House",
+   "XR": "Student Centre",
+   "RA": "Recreation, Athletics and Wellness Centre"
+  },
+  "recode": {},
+  "add": {
+   "MN": "Maanjiwe nendamowinan",
+   "SB": "Science Building"
+  },
+  "colours": {
+   "MN": "#b98f6a",
+   "DV": "#b3aca0",
+   "HM": "#b08a62",
+   "DH": "#a89a8a",
+   "IB": "#9a8f86",
+   "CC": "#a9b8bd",
+   "KN": "#b9a98f",
+   "SB": "#a7b4b8"
+  },
+  "aliases": {
+   "DV": [
+    "davis",
+    "south building"
+   ],
+   "HM": [
+    "library"
+   ],
+   "CC": [
+    "CCT"
+   ],
+   "RA": [
+    "RAWC",
+    "gym"
+   ],
+   "XR": [
+    "student union",
+    "blind duck"
+   ],
+   "MN": [
+    "north building",
+    "NE",
+    "maanjiwe"
+   ],
+   "HB": [
+    "HSC",
+    "health sciences"
+   ],
+   "KN": [
+    "innovation complex",
+    "kaneff"
+   ],
+   "IB": [
+    "instructional building"
+   ]
+  },
+  "links": [
+   {
+    "a": "CC",
+    "b": "DV",
+    "kind": "bridge",
+    "source": "osm"
+   },
+   {
+    "a": "HB",
+    "b": "DV",
+    "kind": "bridge",
+    "source": "osm"
+   },
+   {
+    "a": "KN",
+    "b": "DV",
+    "kind": "tunnel",
+    "source": "osm"
+   },
+   {
+    "a": "SB",
+    "b": "DV",
+    "kind": "inside",
+    "source": "unconfirmed"
+   },
+   {
+    "a": "RA",
+    "b": "DV",
+    "kind": "inside",
+    "source": "unconfirmed"
+   }
+  ]
+ },
+ "utsc": {
+  "skip": [
+   "PO"
+  ],
+  "names": {
+   "MW": "Kina Wiiya Enadong Building",
+   "AQ": "Toronto Pan Am Sports Centre",
+   "VL": "Student Residence Centre",
+   "SL": "Student Centre",
+   "IC": "Instructional Centre",
+   "BV": "Bladen Wing",
+   "HW": "Humanities Wing",
+   "SW": "Science Wing",
+   "AA": "Arts and Administration Building",
+   "EV": "Environmental Science and Chemistry Building",
+   "FL": "Joan Foley Hall",
+   "SY": "Science Research Building"
+  },
+  "recode": {
+   "MW": "KW",
+   "AQ": "",
+   "VL": "",
+   "FL": ""
+  },
+  "add": {
+   "IA": "Sam Ibrahim Building",
+   "ML": "Miller Lash House"
+  },
+  "colours": {
+   "SW": "#b3ada3",
+   "HW": "#b3ada3",
+   "BV": "#b8aa95",
+   "AC": "#b5a184",
+   "AA": "#a88a6c",
+   "KW": "#b07a5a",
+   "IC": "#a79c8e",
+   "EV": "#b9bec0",
+   "HL": "#b4b8b5",
+   "SL": "#a9684c",
+   "IA": "#c4b9a5"
+  },
+  "aliases": {
+   "MW": [
+    "MW",
+    "social sciences building"
+   ],
+   "AQ": [
+    "TPASC",
+    "pan am",
+    "gym",
+    "pool"
+   ],
+   "AC": [
+    "library"
+   ],
+   "SW": [
+    "meeting place",
+    "andrews building"
+   ],
+   "HW": [
+    "andrews building"
+   ],
+   "VL": [
+    "SRC"
+   ],
+   "IA": [
+    "IC2"
+   ],
+   "EV": [
+    "ESCB"
+   ]
+  },
+  "links": [
+   {
+    "a": "BV",
+    "b": "AC",
+    "kind": "inside",
+    "source": "unconfirmed"
+   }
+  ]
+ }
 }

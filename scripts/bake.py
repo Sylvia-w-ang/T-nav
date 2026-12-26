@@ -1,19 +1,22 @@
-"""Turn raw/*.geojson (Overture) + raw/cobalt.json into data/campus.json.
-Usage: python scripts/bake.py [raw_dir]. Coordinates are decimetres east/north of ORIGIN."""
+"""Turn raw/<campus>/*.geojson (Overture), osm.json and raw/cobalt.json into data/<campus>.json.
+Usage: python scripts/bake.py stg|utm|utsc [raw_dir]. Coordinates are decimetres east/north of ORIGIN."""
 import collections, json, math, os, re, sys
 from shapely.geometry import LineString, Point, Polygon, box, shape
 from shapely.ops import nearest_points, split, substring, transform, unary_union
 from shapely.strtree import STRtree
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
-RAW = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'raw')
-LON, LAT = -79.3950, 43.6630
+ID = sys.argv[1]
+CFG = json.load(open(os.path.join(ROOT, 'data/campuses.json')))[ID]
+RAW = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, 'raw', ID)
+COBALT = next(p for p in (os.path.join(RAW, 'cobalt.json'), os.path.join(RAW, '../cobalt.json')) if os.path.exists(p))
+LON, LAT = CFG['origin']
 KX, KY = 111320 * math.cos(math.radians(LAT)), 111132
 proj = lambda g: transform(lambda x, y, z=None: ((x - LON) * KX, (y - LAT) * KY), g)  # local equirectangular metres
-CORE = box(-740, -760, 720, 800)
+CORE = box(*CFG['core'])
 ALL = CORE.buffer(260, join_style=2)
 WALK = CORE.buffer(120, join_style=2)
-ov = json.load(open(os.path.join(ROOT, 'data/overrides.json')))
+ov = json.load(open(os.path.join(ROOT, 'data/overrides.json')))[ID]
 
 def load(name):
     out = []
@@ -87,11 +90,16 @@ for bi, (g, p) in enumerate(blds):
     buildings.append(dict(n=name_of(p), top=round(top * 10), core=0))
 
 # ---------- places ----------
-btree = STRtree([g for g, _ in blds]); places = []; bcode = {}
+btree = STRtree([g for g, _ in blds]); places = []; bcode = {}; nice_names = {}
 def slug(s): return re.sub('[^a-z0-9]+', '-', s.lower()).strip('-')
-for x in json.load(open(os.path.join(RAW, 'cobalt.json'))) if open(os.path.join(RAW, 'cobalt.json')).read(1) == '[' else map(json.loads, open(os.path.join(RAW, 'cobalt.json'))):
+for x in json.load(open(COBALT)) if open(COBALT).read(1) == '[' else map(json.loads, open(COBALT)):
     code = (x['code'] or '').strip()
-    if x['campus'] != 'UTSG' or code in ov['skip'] or not re.fullmatch('[A-Z0-9]{2}', code) or any(q['key'] == code for q in places) or len(x['polygon']) < 4: continue
+    if x['campus'] != CFG['cobalt']: continue
+    res = re.match(r'(.+) Res - (Block|House) (\w)', x['name'])
+    if res and len(x['polygon']) > 3:  # "Block A" on its own says little: name the residence too
+        P = proj(Polygon([(b, a) for a, b in x['polygon']]).buffer(0)); i = max(btree.query(P), key=lambda i: blds[i][0].intersection(P).area, default=None)
+        if i is not None: nice_names[int(i)] = f'{res[1]} Residence, {res[2]} {res[3]}'
+    if code in ov['skip'] or not re.fullmatch('[A-Z0-9]{2}', code) or any(q['key'] == code for q in places) or len(x['polygon']) < 4: continue
     P = proj(Polygon([(b, a) for a, b in x['polygon']]).buffer(0))
     if not P.intersects(CORE): continue
     hit = max(((blds[i][0].intersection(P).area / P.area, i) for i in btree.query(P)), default=(0, None))
@@ -101,9 +109,12 @@ for x in json.load(open(os.path.join(RAW, 'cobalt.json'))) if open(os.path.join(
     c = P.intersection(blds[hit[1]][0]).representative_point() if hit[1] in bcode else blds[hit[1]][0].representative_point()
     q = dict(key=code, code=ov['recode'].get(code, code), n=nm, a=x['address']['street'].title().replace("'S ", "'s "), b=int(hit[1]), p=dm([(c.x, c.y)]), al=ov['aliases'].get(code, []) + ([osm] if osm and osm != nm else []))
     places.append(q); bcode.setdefault(hit[1], code); buildings[hit[1]]['core'] = 1
+for code, osm in ov.get('add', {}).items():
+    i = next(i for i, (g, p) in enumerate(blds) if name_of(p) == osm and g.area > 200)
+    c = blds[i][0].representative_point(); places.append(dict(key=code, code=code, n=osm, a='', b=i, p=dm([(c.x, c.y)]), al=ov['aliases'].get(code, []))); bcode[i] = code; buildings[i]['core'] = 1
 seen = {q['n'].lower() for q in places}
 for i, (g, p) in enumerate(blds):
-    n = name_of(p)
+    n = nice_names.get(i) or re.sub(r'^(P\d+)$', r'Parking \1', name_of(p) or '')
     if n and i not in bcode and g.within(CORE) and n.lower() not in seen and p['class'] not in ('train_station',):
         seen.add(n.lower()); c = g.representative_point(); places.append(dict(key=slug(n), code='', n=n, a='', b=i, p=dm([(c.x, c.y)]), al=[]))
 infra = load('infrastructure'); stations = []
@@ -146,6 +157,7 @@ def road_name(g, crossing):
 KIND = dict(path=0, sidewalk=1, crossing=2, steps=3, street=4, service=5, access=6, link=7)
 for g, p in segs:
     c, sc = p['class'], p['subclass']
+    if c == 'cycleway' and any('foot' in ((r['when'] or {}).get('mode') or []) and r['access_type'] != 'denied' for r in p.get('access_restrictions') or []): c = 'path'  # shared trails
     if p['subtype'] != 'road' or c not in ('footway', 'steps', 'path', 'pedestrian', 'living_street', 'residential', 'unclassified', 'service') or not allowed(p) or not g.intersects(WALK): continue
     cs = sorted((k['at'], k['connector_id']) for k in p['connectors'])
     for (t0, a), (t1, b) in zip(cs, cs[1:]):
@@ -156,7 +168,7 @@ for g, p in segs:
         if e.geom_type != 'LineString' or not e.length: continue
         mid = e.interpolate(.5, normalized=True)
         below = lv < 0 or ('is_tunnel' in f and c == 'footway')
-        if below and (mid.x > 400 or any(mid.distance(s) < 170 for s in stations) and not mid.within(box(60, 330, 330, 520))): continue  # paid/private concourses
+        if ID == 'stg' and below and (mid.x > 400 or any(mid.distance(s) < 170 for s in stations) and not mid.within(box(60, 330, 330, 520))): continue  # paid/private concourses
         if c == 'service' and (lv < 0 or 'is_tunnel' in f): continue
         k = 'steps' if c == 'steps' else 'crossing' if sc == 'crosswalk' else 'sidewalk' if sc == 'sidewalk' else 'service' if c == 'service' else 'path' if c in ('footway', 'path', 'pedestrian') else 'street'
         n = name_of(p) or (road_name(e, k == 'crossing') if k in ('sidewalk', 'crossing') else None)
@@ -285,8 +297,26 @@ ground = dict(
     pitch=layer([g for g, p in lu if A(g) and p['class'] in ('pitch', 'track', 'stadium')]),
     plaza=layer([g for g, p in lu if A(g) and p['class'] in ('pedestrian', 'plaza')]),
     road=layer([R]), tram=layer(tram, .1), foot=layer(foot), cross=layer([unary_union(cross).intersection(R)]),
-    water=layer([g for g, p in water if A(g)]))
+    water=layer([g for g, p in water if A(g)] + [g.buffer({'river': 6, 'stream': 1.5}.get(p['class'], 1)) for g, p in water if 'Line' in g.geom_type and p['class'] in ('river', 'stream')]))
 trees = []
+lu_uni = unary_union([g.buffer(0) for g, p in lu if A(g) and p['class'] == 'university'])
+if ID != 'stg':  # these campuses have residences and services without codes: colour them as campus too
+    for i, (g, p) in enumerate(blds):
+        if g.within(CORE) and lu_uni.contains(g.centroid): buildings[i]['core'] = 1
+    # Woods are mapped as areas, not trees. Fill them with a scatter that keeps off paths and buildings.
+    wood = unary_union([g.buffer(0) for g, p in land if A(g) and p['class'] in ('wood', 'forest')]).intersection(CORE.buffer(120))
+    wood = wood.difference(unary_union([R.buffer(3), unary_union(foot).buffer(2.5), allb.buffer(4), unary_union([g for g, p in water if A(g)] or [Point(0, 0)]).buffer(2)]))
+    import random; from shapely.prepared import prep
+    rnd, pw, (x0, y0, x1, y1) = random.Random(7), prep(wood), wood.bounds; STEP = max(9, math.sqrt(wood.area / 5200))
+    y = y0
+    while y < y1:
+        x = x0
+        while x < x1:
+            q = Point(x + rnd.uniform(-.42, .42) * STEP, y + rnd.uniform(-.42, .42) * STEP)
+            if pw.contains(q): trees += dm([(q.x, q.y)])
+            x += STEP
+        y += STEP
+    print('woodland trees', len(trees) // 2, 'spacing', round(STEP, 1))
 bt = STRtree([g for g, _ in blds])
 for g, p in land:
     if p['class'] == 'tree' and g.geom_type == 'Point' and not any(blds[i][0].contains(g) for i in bt.query(g)): trees += dm([(g.x, g.y)])
@@ -299,8 +329,8 @@ for q in places:
     if q['key'] in ov['colours']:
         for s in solids:
             if s['b'] == q['b']: s['c'] = ov['colours'][q['key']]
-out = dict(origin=[LON, LAT], kx=KX, ky=KY, buildings=buildings, solids=solids, places=places, nodes=dm([nodes[k] for k in keep]), names=names, edges=out_edges, ground=ground, trees=trees, streets=streets, release='2026-12-16')
-json.dump(out, open(os.path.join(ROOT, 'data/campus.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
-print({k: len(v) for k, v in out.items() if hasattr(v, '__len__')}, os.path.getsize(os.path.join(ROOT, 'data/campus.json')) // 1024, 'KB')
+out = dict(id=ID, core=CFG['core'], origin=[LON, LAT], kx=KX, ky=KY, buildings=buildings, solids=solids, places=places, nodes=dm([nodes[k] for k in keep]), names=names, edges=out_edges, ground=ground, trees=trees, streets=streets, release='2026-12-16')
+json.dump(out, open(os.path.join(ROOT, f'data/{ID}.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
+print({k: len(v) for k, v in out.items() if hasattr(v, '__len__')}, os.path.getsize(os.path.join(ROOT, f'data/{ID}.json')) // 1024, 'KB')
 print('coded', sum(1 for q in places if q['code']), 'with mapped doors', sum(1 for q in places if q['code'] and not q.get('near')))
 print('no mapped door:', [q['key'] for q in places if q['code'] and q.get('near')])

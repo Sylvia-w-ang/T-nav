@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildGraph, findRoute, KIND } from '../js/router.js';
 import { createWorld, pointAt } from '../js/controls.js';
-const data = JSON.parse(readFileSync(new URL('../data/campus.json', import.meta.url)));
+const data = JSON.parse(readFileSync(new URL('../data/stg.json', import.meta.url)));
 const g = buildGraph(data), w = createWorld(data, g), P = k => data.places.find(p => p.key === k);
 
 test('walls stop the walker away from mapped paths', () => {

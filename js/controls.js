@@ -1,11 +1,12 @@
 // Camera rigs, input and walking. Two modes: 'map' (pan, zoom, turn) and 'walk' (third person).
 import { dist } from './router.js';
-const EDGE_X = 950, EDGE_Y = 1000; // walkable limits, metres from the origin
 export const STROLL = 3.4, SLOWEST = 1.4, FASTEST = 60; // metres per second
 const FAR = 3000; // metres, furthest zoom
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function createWorld(data, graph) {
+  const [W0, S0, E0, N0] = data.core.map((v, i) => v + (i < 2 ? -210 : 210)); // walkable limits
+  const inX = v => clamp(v, W0, E0), inY = v => clamp(v, S0, N0);
   const C = 12, cells = new Map(), key = (x, y) => Math.floor(x / C) + ',' + Math.floor(y / C), put = (x0, y0, x1, y1, o) => { for (let i = Math.floor(x0 / C); i <= Math.floor(x1 / C); i++) for (let j = Math.floor(y0 / C); j <= Math.floor(y1 / C); j++) { const k = i + ',' + j; (cells.get(k) || cells.set(k, { s: [], e: [] }).get(k))[o.r ? 's' : 'e'].push(o); } };
   for (const s of data.solids) { if (s.lo > 22) continue; let a = 1e9, b = 1e9, c = -1e9, d = -1e9; s.r[0].forEach((v, i) => { v /= 10; if (i % 2) { b = Math.min(b, v); d = Math.max(d, v); } else { a = Math.min(a, v); c = Math.max(c, v); } }); put(a, b, c, d, s); }
   for (const e of graph.edges) if (e.kind !== 7) for (let i = 1; i < e.pts.length; i++) { const [p, q] = [e.pts[i - 1], e.pts[i]]; put(Math.min(p[0], q[0]) - 2, Math.min(p[1], q[1]) - 2, Math.max(p[0], q[0]) + 2, Math.max(p[1], q[1]) + 2, { p, q }); }
@@ -18,29 +19,29 @@ export function createWorld(data, graph) {
   function advance(x, y, dx, dy) {
     const n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 0.5)); dx /= n; dy /= n;
     for (let i = 0; i < n; i++) {
-      const a = clamp(x + dx, -EDGE_X, EDGE_X), b = clamp(y + dy, -EDGE_Y, EDGE_Y), stuck = !free(x, y);
+      const a = inX(x + dx), b = inY(y + dy), stuck = !free(x, y);
       if (stuck || free(a, b)) { x = a; y = b; } else if (free(a, y)) x = a; else if (free(x, b)) y = b; else break;
     }
     return [x, y];
   }
   /** Closest point to (x, y) that is out in the open, for dropping someone on a building. */
   function openSpot(x, y) {
-    x = clamp(x, -EDGE_X, EDGE_X); y = clamp(y, -EDGE_Y, EDGE_Y);
-    for (let r = 0; r < 160; r += 1.5) for (let k = 0, n = Math.max(1, Math.ceil(r * 3)); k < n; k++) { const a = x + r * Math.sin(k / n * 2 * Math.PI), b = y + r * Math.cos(k / n * 2 * Math.PI); if (Math.abs(a) <= EDGE_X && Math.abs(b) <= EDGE_Y && !solid(a, b)) return [a, b]; }
+    x = inX(x); y = inY(y);
+    for (let r = 0; r < 160; r += 1.5) for (let k = 0, n = Math.max(1, Math.ceil(r * 3)); k < n; k++) { const a = x + r * Math.sin(k / n * 2 * Math.PI), b = y + r * Math.cos(k / n * 2 * Math.PI); if (a === inX(a) && b === inY(b) && !solid(a, b)) return [a, b]; }
     return [x, y];
   }
-  return { solid, free, advance, openSpot };
+  return { solid, free, advance, openSpot, inX, inY };
 }
 
-export function createControls(canvas, S, world, on) {
-  const { camera, me } = S, map = { x: 0, z: 40, d: 980, yaw: -0.29, tilt: 0.92 }, goal = { ...map }, walk = { x: 0, z: 0, yaw: 0, pitch: 0.36, d: 15, face: 0, phase: 0, amt: 0, speed: STROLL, back: 0 };
+export function createControls(canvas, S, world, on, { view: [vx, vy, vd], signal }) {
+  const { camera, me } = S, map = { x: vx, z: -vy, d: vd, yaw: -0.29, tilt: 0.92 }, goal = { ...map }, walk = { x: 0, z: 0, yaw: 0, pitch: 0.36, d: 15, face: 0, phase: 0, amt: 0, speed: STROLL, back: 0 };
   const keys = new Set(), ptr = new Map(), stick = { x: 0, y: 0 }; let mode = 'map', moved = 0, pinch = null, grab = null, W = 1, H = 1, auto = null, spun = 0;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ray = new S.THREE.Raycaster(), ndc = new S.THREE.Vector2(), plane = new S.THREE.Plane(new S.THREE.Vector3(0, 1, 0), 0), hit = new S.THREE.Vector3();
   const aim = e => { const r = canvas.getBoundingClientRect(); ndc.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2); ray.setFromCamera(ndc, camera); };
   const groundAt = e => { aim(e); return ray.ray.intersectPlane(plane, hit) && hit.distanceTo(camera.position) < 3500 ? hit.clone() : null; };
   const zoomAt = (e, f) => { const d = clamp(goal.d * f, 60, FAR), k = 1 - d / goal.d, p = groundAt(e); if (p) { goal.x += (p.x - goal.x) * k; goal.z += (p.z - goal.z) * k; } goal.d = d; };
-  const bound = () => { goal.x = clamp(goal.x, -900, 900); goal.z = clamp(goal.z, -950, 950); };
+  const bound = () => { goal.x = world.inX(goal.x); goal.z = -world.inY(-goal.z); };
 
   // Is the pointer on the walker? Distance on screen to the line from feet to hat.
   function onFigure(e) {
@@ -72,8 +73,8 @@ export function createControls(canvas, S, world, on) {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('wheel', e => { e.preventDefault(); const f = Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -120, 120) * 0.0016); if (mode === 'map') zoomAt(e, f); else walk.d = clamp(walk.d * f, 5, 60); }, { passive: false });
   const MOVE = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, ShiftLeft: 1, ShiftRight: 1 };
-  addEventListener('keydown', e => { if (e.target.closest?.('input,button,a') && !(e.target.closest('button,[type=range]') && /^(Key|Shift)/.test(e.code)) || e.metaKey || e.ctrlKey) return; if (MOVE[e.code]) { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); } });
-  addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
+  addEventListener('keydown', e => { if (e.target.closest?.('input,button,a') && !(e.target.closest('button,[type=range]') && /^(Key|Shift)/.test(e.code)) || e.metaKey || e.ctrlKey) return; if (MOVE[e.code]) { keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault(); } }, { signal });
+  addEventListener('keyup', e => keys.delete(e.code), { signal }); addEventListener('blur', () => keys.clear(), { signal });
   // What is under the cursor? March along the ray against footprints: cheap enough for hover.
   const pick = e => march(e)?.b ?? -1;
   function spot(e) { const m = march(e); if (m) return [m.x, m.y]; const g = groundAt(e); return g && [g.x, -g.z]; }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildGraph, findRoute, search, floorHint, dist, KIND, UNCONFIRMED, pointPlace, onCampus } from '../js/router.js';
-const data = JSON.parse(readFileSync(new URL('../data/campus.json', import.meta.url)));
+const data = JSON.parse(readFileSync(new URL('../data/stg.json', import.meta.url)));
 const g = buildGraph(data), P = k => data.places.find(p => p.key === k), coded = data.places.filter(p => p.code);
 
 test('every coded building can reach Robarts in every mode, without absurd detours', () => {
@@ -35,14 +35,14 @@ test('step-free never costs less distance than it reports and avoids steps where
 });
 test('a route can start or end at any point on campus', () => {
   for (const p of [[-64, -22], [300, 500], [-500, -400], [600, -300]]) {
-    assert.ok(onCampus(...p));
+    assert.ok(onCampus(data.core, ...p));
     const here = pointPlace(g, p, { key: 'here', n: 'My location' });
     for (const r of [findRoute(g, here, P('RL')), findRoute(g, P('RL'), here)]) {
       assert.ok(r); assert.ok(r.len >= dist(r.pts[0], r.pts.at(-1)) - 0.5); assert.ok(r.len < dist(r.pts[0], r.pts.at(-1)) * 2.2 + 150);
     }
     assert.deepEqual(findRoute(g, here, P('RL')).pts[0], p);
   }
-  assert.ok(!onCampus(5000, 0));
+  assert.ok(!onCampus(data.core, 5000, 0));
 });
 test('search', () => {
   const top = q => search(data.places, q)[0];

@@ -1,8 +1,9 @@
-"""Download one Overture Maps layer for the St. George campus.
-Usage: python scripts/fetch_overture.py transportation/type=segment raw/segment.geojson"""
-import sys,re,io,json,concurrent.futures as cf,requests
+"""Download one Overture Maps layer for one campus (box from data/campuses.json).
+Usage: python scripts/fetch_overture.py transportation/type=segment stg raw/stg/segment.geojson"""
+import os,sys,re,io,json,concurrent.futures as cf,requests
 import pyarrow.parquet as pq, pyarrow as pa, pyarrow.compute as pc, shapely, urllib.parse
-B='https://overturemaps-us-west-2.s3.amazonaws.com/'; X0,Y0,X1,Y1=-79.4075,43.6555,-79.3825,43.6725
+B='https://overturemaps-us-west-2.s3.amazonaws.com/'
+X0,Y0,X1,Y1=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../data/campuses.json')))[sys.argv[2]]['fetch']
 s=requests.Session(); s.mount('https://',requests.adapters.HTTPAdapter(pool_maxsize=64,max_retries=4))
 class F(io.RawIOBase):
     def __init__(f,k,size): f.k,f.size,f.p,f.c=k,size,0,[]
@@ -41,4 +42,4 @@ fe=[]
 for r in out:
     g=shapely.from_wkb(r.pop('geometry')); r.pop('bbox')
     fe.append({'type':'Feature','geometry':shapely.geometry.mapping(g),'properties':r})
-json.dump({'type':'FeatureCollection','features':fe},open(sys.argv[2],'w'),default=str); print(t,len(fs),len(fe))
+json.dump({'type':'FeatureCollection','features':fe},open(sys.argv[3],'w'),default=str); print(t,len(fs),len(fe))

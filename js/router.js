@@ -22,8 +22,8 @@ export function buildGraph(data) {
 }
 export const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 
-/** The area the map calls campus, in metres from the origin. */
-export const onCampus = (x, y) => x > -740 && x < 720 && y > -760 && y < 800;
+/** Is (x, y) inside the area the map calls campus? core = [west, south, east, north] in metres. */
+export const onCampus = (core, x, y) => x > core[0] && y > core[1] && x < core[2] && y < core[3];
 
 /** Join any point to the closest path, and return it as a place that routes can start or end at. */
 export function pointPlace(g, p, props) {
