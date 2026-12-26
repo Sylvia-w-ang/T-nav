@@ -6,7 +6,21 @@
 <meta name="claude:search" content="A 3D walking map of the University of Toronto's three campuses: St. George, Mississauga and Scarborough. Search a building by code, name or room, get the shortest, most sheltered or step-free walking route with directions, then fly along it or walk it in third person. Drop the walker anywhere on campus and set the walking speed. Sunlit brick and stone buildings with a bright blue route. Campus map, wayfinding, navigation, ThruLoo for U of T.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#12305c">
-<link rel="stylesheet" href="style.css">
+<script>
+// If the map fails to start, fetch every file afresh and reload, once. After that, say so.
+(() => {
+  let up = false; const flag = v => { try { return v === undefined ? sessionStorage.getItem('repair') : v ? sessionStorage.setItem('repair', v) : sessionStorage.removeItem('repair'); } catch { return 'no storage'; } };
+  window.repaired = () => { up = true; flag(''); };
+  window.repair = async () => {
+    if (up) return; up = true;
+    if (flag()) { const b = document.getElementById('boot'); b.classList.remove('off'); b.firstElementChild.textContent = 'The map did not load. Check your connection and reload the page.'; return; }
+    flag('tried'); const mine = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.startsWith(location.origin));
+    await Promise.allSettled([location.href.split('#')[0], ...mine].map(u => fetch(u, { cache: 'reload' }))); location.reload();
+  };
+  addEventListener('error', e => { if (!up && (!e.target || e.target === window || e.target.tagName === 'SCRIPT')) window.repair(); }, true);
+})();
+</script>
+<link rel="stylesheet" href="style.css?v=9c19c5e4">
 </head>
 <body class="map">
 <canvas id="view" tabindex="0" aria-label="3D campus map"></canvas>
@@ -51,6 +65,6 @@
 <p id="hint"></p>
 <p id="credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, <a href="https://overturemaps.org">Overture Maps</a>. Independent project, not run by U of T.</p>
 <div id="boot"><p>Loading the campus <span id="pct"></span></p></div>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=9c19c5e4"></script>
 </body>
 </html>

@@ -54,6 +54,9 @@ Live location needs HTTPS (or localhost).
     python3 scripts/bake.py utm      # writes data/utm.json; same for stg and utsc
     node --test                      # routing, search and collision checks
 
+After any change to `js/`, `data/` or `style.css`, run `node scripts/stamp.mjs`. It puts a version in the file URLs so
+browsers never mix files from two updates.
+
 Campus areas, starting views and suggested searches are in `data/campuses.json`.
 
 ## Credits

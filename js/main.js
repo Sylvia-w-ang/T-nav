@@ -1,7 +1,7 @@
-import { buildGraph, findRoute, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js';
-import { createScene, shared } from './scene.js';
-import { createLabels } from './labels.js';
-import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js';
+import { buildGraph, findRoute, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=9c19c5e4';
+import { createScene, shared } from './scene.js?v=9c19c5e4';
+import { createLabels } from './labels.js?v=9c19c5e4';
+import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=9c19c5e4';
 
 const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
@@ -12,8 +12,9 @@ const store = (k, v) => { try { return v === undefined ? localStorage.getItem(k)
 const clearHash = () => { try { history.replaceState(null, '', location.pathname + location.search); } catch { /* sandboxed */ } };
 let look = store('look') === '2d' ? '2d' : '3d', campuses, app = null, fix = null, turn = 0, chosen = false;
 
+const version = new URL(import.meta.url).search; // set by scripts/stamp.mjs, so data and code always match
 async function json(url, onBytes) {
-  const r = await fetch(url); if (!r.ok) throw Error(r.status);
+  const r = await fetch(url + version); if (!r.ok) throw Error(r.status);
   const rd = r.body.getReader(), parts = []; let n = 0;
   for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; onBytes?.(n); }
   return JSON.parse(await new Blob(parts).text());
@@ -25,7 +26,7 @@ async function open(id, link = '') {
   try {
     const data = await json(`data/${id}.json`, n => { if (mine === turn) $('pct').textContent = (n / 1e6).toFixed(1) + ' MB'; }); if (mine !== turn) return;
     app?.close(); app = null; store('campus', id); app = start(data, campuses[id], link); if (fix) app.locate(fix);
-  } catch (e) { if (mine !== turn) return; console.error(e); fail(/webgl/i.test(e.message) ? 'This map needs WebGL, and this browser has it turned off.' : 'The campus data did not load. Check your connection and reload.'); }
+  } catch (e) { if (mine !== turn) return; console.error(e); if (/webgl/i.test(e.message)) fail('This map needs WebGL, and this browser has it turned off.'); else window.repair(); }
 }
 const metres = (c, g) => [(g.coords.longitude - c.origin[0]) * 111320 * Math.cos(c.origin[1] * Math.PI / 180), (g.coords.latitude - c.origin[1]) * 111132];
 /** Links look like #RL, #route-BA-to-SS-covered, #utm or #utsc-route-IC-to-SW. No campus means St. George. */
@@ -45,7 +46,7 @@ async function boot() {
   }, () => {}, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
   await open(first?.id || (campuses[last] ? last : 'stg'), first?.rest);
 }
-boot().catch(e => { console.error(e); fail('The campus data did not load. Check your connection and reload.'); });
+boot().catch(e => { console.error(e); window.repair(); });
 
 function start(data, cfg, link) {
   const over = new AbortController(), { signal } = over; let closed = false;
@@ -272,7 +273,7 @@ function start(data, cfg, link) {
   if (phone()) $('card').classList.add('short');
   C.place(...world.openSpot(...cfg.stand), Math.PI); // somewhere central, until someone moves them
   wear(look); view('map'); readLink(link); Object.assign(C.map, C.goal); paint();
-  requestAnimationFrame(tick); $('boot').classList.add('off'); document.fonts?.ready.then(sizes);
+  requestAnimationFrame(tick); $('boot').classList.add('off'); window.repaired(); document.fonts?.ready.then(sizes);
   window.campus = { C, S, st, view, play, data, get look() { return look; } }; // handy in the console, and used by the browser check
   return {
     locate, busy: () => !!(st.from || st.to || st.placed || field),
