@@ -6,7 +6,7 @@ const PALE = ['#e4dfd3', '#dcd6c9', '#e8e4da', '#d8d5cd'], STONE = ['#c7a27f', '
 const GROUND = { grass: '#a9c67c', bed: '#8db36b', parking: '#c3bfb6', pitch: '#7fb489', plaza: '#ddd2bd', water: '#7fb6cf', road: '#8f9296', tram: '#6d7075', foot: '#eadfc9', cross: '#f7f3ea' };
 export const shared = { uFrom: { value: -9 }, uTo: { value: -9 }, uHover: { value: -9 }, uMe: { value: new THREE.Vector3() }, uCut: { value: 0 }, uTime: { value: 0 }, uWide: { value: 1 } };
 
-export const CUT_V = 'varying vec3 vW;', CUT_F = `varying vec3 vW; uniform vec3 uMe; uniform float uCut;
+const CUT_V = 'varying vec3 vW;', CUT_F = `varying vec3 vW; uniform vec3 uMe; uniform float uCut;
 void cutaway(){ if(uCut<.5) return; vec3 d=cameraPosition-uMe; float L=length(d), t=dot(vW-uMe,d)/(L*L);
   if(t>.0&&t<1.){ float r=length(vW-uMe-d*t); if(r<1.6+min(t*L*.32,7.)) discard; } }`;
 
@@ -21,25 +21,21 @@ export function createScene(canvas, data) {
   const cap = renderer.capabilities.maxTextureSize; sun.shadow.mapSize.set(Math.min(4096, cap), Math.min(4096, cap)); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.6; sun.shadow.radius = 2;
   scene.add(sun);
 
-  // land: how high the ground is and how things are drawn. 2D and 3D are flat; the realistic view brings real hills.
-  const land = { look: '3d', flat: false, hills: false, at: () => 0, floor: () => 0 };
-  const drawn = new THREE.Group(), tall = new THREE.Group(), plan = footprints(data); plan.visible = false; scene.add(drawn); drawn.add(tall, plan);
-  ground(drawn, data.ground);
+  const land = { look: '3d', flat: false }; // flat: the 2D map
+  const tall = new THREE.Group(), plan = footprints(data); plan.visible = false; scene.add(tall, plan);
+  ground(scene, data.ground);
   const city = buildings(tall, data);
   trees(tall, data.trees);
-  const route = routeRibbon(scene, land), me = avatar(scene), links = linkLines(scene, land);
+  const route = routeRibbon(scene), me = avatar(scene), links = linkLines(scene);
   const pins = [pin('#ffffff', '#1b3a6b'), pin('#1557ff', '#ffffff'), pin('#ffffff', '#d8432b')]; // start, end, live location
   pins.forEach(p => scene.add(p));
   renderer.shadowMap.needsUpdate = true;
-  /** look: '2d', '3d' or 'real'. real: the object from realistic.js, for that look. */
-  function setLook(look, real) {
-    Object.assign(land, { look, flat: look === '2d', hills: look === 'real', at: real ? real.at : () => 0, floor: real ? real.floor : () => 0 });
-    drawn.visible = look !== 'real'; tall.visible = look === '3d'; plan.visible = look === '2d'; sun.castShadow = look === '3d'; renderer.shadowMap.needsUpdate = true;
-    me.flat(land.flat); relay();
+  /** look: '2d' or '3d'. */
+  function setLook(look) {
+    Object.assign(land, { look, flat: look === '2d' });
+    tall.visible = sun.castShadow = !land.flat; plan.visible = land.flat; renderer.shadowMap.needsUpdate = true; me.flat(land.flat);
   }
-  /** Lay the route and link lines on the ground again after it changed. */
-  const relay = () => { route.redo(); links.redo(); };
-  return { THREE, renderer, scene, camera, city, route, me, links, pins, land, setLook, relay };
+  return { THREE, renderer, scene, camera, city, route, me, links, pins, land, setLook };
 }
 
 const ring = (a) => { const o = []; for (let i = 0; i < a.length; i += 2) o.push(new THREE.Vector2(a[i] / 10, a[i + 1] / 10)); return o; };
@@ -149,15 +145,14 @@ function trees(scene, t) {
   crown.castShadow = true; crown.receiveShadow = true; scene.add(crown, trunk);
 }
 
-function ribbonGeometry(pts, land) {
-  if (land.hills) pts = pts.flatMap((p, i) => { const q = pts[i + 1]; if (!q) return [p]; const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 8) || 1; return Array.from({ length: n }, (_, k) => [p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n]); });
+function ribbonGeometry(pts) {
   const pos = [], side = [], u = [], idx = []; let L = 0;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[Math.max(i - 1, 0)], p = pts[i], b = pts[Math.min(i + 1, pts.length - 1)];
     const n1 = unit(p[1] - a[1], a[0] - p[0]), n2 = unit(b[1] - p[1], p[0] - b[0]), n = i === 0 ? n2 : i === pts.length - 1 ? n1 : unit(n1[0] + n2[0], n1[1] + n2[1]);
     const k = i && i < pts.length - 1 ? Math.min(1 / Math.max(n[0] * n1[0] + n[1] * n1[1], 0.5), 1.8) : 1;
     if (i) L += Math.hypot(p[0] - a[0], p[1] - a[1]);
-    for (const s of [-1, 1]) { pos.push(p[0], 0.3 + land.at(p[0], p[1]), -p[1]); side.push(n[0] * s * k, s, -n[1] * s * k); u.push(L); }
+    for (const s of [-1, 1]) { pos.push(p[0], 0.3, -p[1]); side.push(n[0] * s * k, s, -n[1] * s * k); u.push(L); }
     if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i, 2 * i - 1, 2 * i + 1);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('side', new THREE.Float32BufferAttribute(side, 3)); g.setAttribute('u', new THREE.Float32BufferAttribute(u, 1)); g.setIndex(idx);
@@ -165,7 +160,7 @@ function ribbonGeometry(pts, land) {
 }
 const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
 
-function routeRibbon(scene, land) {
+function routeRibbon(scene) {
   const make = (alpha, depthTest) => new THREE.ShaderMaterial({
     uniforms: { ...shared, uA: { value: alpha } }, transparent: true, depthTest, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: 'attribute vec3 side; attribute float u; varying float vS,vU; uniform float uWide; void main(){ vS=side.y; vU=u; gl_Position=projectionMatrix*viewMatrix*vec4(position+vec3(side.x,0.,side.z)*uWide,1.); }',
@@ -175,17 +170,13 @@ function routeRibbon(scene, land) {
   const group = new THREE.Group(); group.visible = false; scene.add(group);
   const ghost = new THREE.Mesh(new THREE.BufferGeometry(), make(0.42, false)), solid = new THREE.Mesh(new THREE.BufferGeometry(), make(1, true));
   ghost.renderOrder = 20; solid.renderOrder = 21; group.add(ghost, solid); ghost.frustumCulled = solid.frustumCulled = false;
-  let now = null;
-  return {
-    set(pts) { now = pts; group.visible = !!pts && pts.length > 1; ghost.material.uniforms.uA.value = land.hills ? 0.85 : 0.42; if (group.visible) { solid.geometry.dispose(); solid.geometry = ghost.geometry = ribbonGeometry(pts, land); } },
-    redo() { this.set(now); },
-  };
+  return { set(pts) { group.visible = !!pts && pts.length > 1; if (group.visible) { solid.geometry.dispose(); solid.geometry = ghost.geometry = ribbonGeometry(pts); } } };
 }
 
-function linkLines(scene, land) {
-  let mine = null; const group = new THREE.Group(); group.visible = false; scene.add(group);
+function linkLines(scene) {
+  const group = new THREE.Group(); group.visible = false; scene.add(group);
   const add = (pts, color, w, dashed) => {
-    const m = new THREE.Mesh(ribbonGeometry(pts, land), new THREE.ShaderMaterial({
+    const m = new THREE.Mesh(ribbonGeometry(pts), new THREE.ShaderMaterial({
       uniforms: { uC: { value: new THREE.Color(color) }, uW: { value: w }, uD: { value: +dashed } }, transparent: true, depthTest: false, side: THREE.DoubleSide,
       vertexShader: 'attribute vec3 side; attribute float u; varying float vU; uniform float uW; void main(){ vU=u; gl_Position=projectionMatrix*viewMatrix*vec4(position+vec3(side.x,0.,side.z)*uW,1.); }',
       fragmentShader: 'varying float vU; uniform vec3 uC; uniform float uD; void main(){ if(uD>.5&&fract(vU/7.)>.6) discard; gl_FragColor=vec4(uC,.92); }' }));
@@ -193,8 +184,7 @@ function linkLines(scene, land) {
   };
   return {
     group,
-    redo() { if (!mine) return; for (const m of group.children) { m.geometry.dispose(); m.material.dispose(); } group.clear(); this.fill(...mine); },
-    fill(edges, hubs) { mine = [edges, hubs]; for (const e of edges) { if (e.kind === KIND.link) { if (/^(in|hall):/.test(e.name)) { if (!hubs.has(e.a) && !hubs.has(e.b)) add(e.pts, '#0a7d74', 1.7, false); } else add(e.pts, '#c2187a', 2.4, !!(e.flags & UNCONFIRMED)); } else if (e.flags & COVERED) add(e.pts, '#0a7d74', 1.7, false); } },
+    fill(edges, hubs) { for (const e of edges) { if (e.kind === KIND.link) { if (/^(in|hall):/.test(e.name)) { if (!hubs.has(e.a) && !hubs.has(e.b)) add(e.pts, '#0a7d74', 1.7, false); } else add(e.pts, '#c2187a', 2.4, !!(e.flags & UNCONFIRMED)); } else if (e.flags & COVERED) add(e.pts, '#0a7d74', 1.7, false); } },
   };
 }
 

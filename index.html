@@ -31,7 +31,7 @@
 <section id="card" aria-live="polite" hidden></section>
 
 <div id="bar">
-<div id="looks" role="group" aria-label="Map style"><button data-look="2d" aria-pressed="false">2D</button><button data-look="3d" aria-pressed="true">3D</button><button data-look="real" aria-pressed="false">Realistic</button></div>
+<div id="looks" role="group" aria-label="Map style"><button data-look="2d" aria-pressed="false">2D</button><button data-look="3d" aria-pressed="true">3D</button></div>
 <nav id="views" aria-label="View">
   <button id="v-map" aria-pressed="true" title="M">Map</button><button id="v-walk" aria-pressed="false" title="M">Walk</button><button id="v-links" aria-pressed="false" title="T">Indoor links</button>
 </nav>
@@ -49,19 +49,7 @@
 <div id="ghost" class="pin" aria-hidden="true" hidden></div>
 <div id="stick" aria-hidden="true"><i></i></div>
 <p id="hint"></p>
-<p id="credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, <a href="https://overturemaps.org">Overture Maps</a><b id="tiles" hidden>. 3D imagery: Google Maps, <a href="https://cesium.com/platform/cesium-ion/">Cesium ion</a> <span></span></b>. Independent project, not run by U of T.</p>
-<dialog id="setup" aria-labelledby="setup-t"><form method="dialog">
-  <h2 id="setup-t">The realistic view isn't switched on yet</h2>
-  <p>It shows the real buildings from Google's aerial 3D imagery. That needs a free access token, which only the owner of this site can add.</p>
-  <ol>
-    <li>Make a free account at <a href="https://ion.cesium.com/signup/" target="_blank" rel="noopener">Cesium ion</a>.</li>
-    <li>In the Asset Depot, add <strong>Google Photorealistic 3D Tiles</strong> to your assets.</li>
-    <li>Under Access Tokens, make a token that can only read assets, and limit its allowed URLs to this site.</li>
-    <li>Paste it below to try it on this device. To switch it on for everyone, put it in <code>data/realistic.json</code>.</li>
-  </ol>
-  <label for="ion">Cesium ion token</label><input id="ion" autocomplete="off" spellcheck="false">
-  <div class="acts"><button class="go" value="try">Try it here</button><button value="close">Close</button></div>
-</form></dialog>
+<p id="credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, <a href="https://overturemaps.org">Overture Maps</a>. Independent project, not run by U of T.</p>
 <div id="boot"><p>Loading the campus <span id="pct"></span></p></div>
 <script type="module" src="js/main.js"></script>
 </body>

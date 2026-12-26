@@ -12,9 +12,9 @@ export function createLabels(host, data, { THREE, camera, land }) {
     for (const i of full) { const hot = i.p.key === from?.key || i.p.key === to?.key; if (hot !== i.hot) { i.hot = hot; i.e.classList.toggle('hot', hot); i.e.textContent = hot ? `${i.p.code}  ${i.p.n}` : i.text; i.wd = 0; } }
     const boxes = [], show = [];
     for (const i of items) {
-      const d = walking ? Math.hypot(i.x - focus.x, i.z - focus.z) : v.set(i.x, (land.flat ? 0 : i.y) + land.at(i.x, -i.z), i.z).distanceTo(camera.position);
+      const d = walking ? Math.hypot(i.x - focus.x, i.z - focus.z) : v.set(i.x, land.flat ? 0 : i.y, i.z).distanceTo(camera.position);
       if (d > (walking ? (i.cls === 'minor' ? 70 : 230) : i.far) && !i.hot) continue;
-      v.set(i.x, (land.flat ? 0 : walking ? Math.min(i.y, 16) : i.y) + land.at(i.x, -i.z), i.z).project(camera);
+      v.set(i.x, land.flat ? 0 : walking ? Math.min(i.y, 16) : i.y, i.z).project(camera);
       if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
       show.push([i, (v.x + 1) * W / 2, (1 - v.y) * H / 2, (i.hot ? 1e6 : i.w) - d * 4]);
     }

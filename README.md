@@ -15,6 +15,7 @@ Live location needs HTTPS (or localhost).
 
 ## What it does
 
+- A 2D map and a 3D one
 - Three campuses. The site opens on the one you are standing on, or the last one you looked at
 - Search by code (`BA`), name, nickname (`con hall`), address or room (`SS 2117`)
 - Starts empty. If the browser shares a location on campus, it becomes the start; it stays on the device
@@ -53,24 +54,10 @@ Live location needs HTTPS (or localhost).
     python3 scripts/bake.py utm      # writes data/utm.json; same for stg and utsc
     node --test                      # routing, search and collision checks
 
-## Map styles
-
-2D, 3D and Realistic. The first two are drawn from the campus data and need nothing else. Realistic streams
-Google's Photorealistic 3D Tiles through Cesium ion and needs a token:
-
-1. Make a free [Cesium ion](https://ion.cesium.com/signup/) account and add "Google Photorealistic 3D Tiles" from the Asset Depot.
-2. Make an access token with only `assets:read`, and limit its allowed URLs to the address of the site. Visitors can see
-   this token, so the limit matters.
-3. Put it in `data/realistic.json` as `cesiumToken`.
-
-The free plan is for non-commercial use and has a monthly allowance, so the site never opens Realistic by itself.
-`scripts/fetch_hills.py` bakes the height grids it uses, and `scripts/vendor_tiles.sh` rebuilds the tile loader.
-
 Campus areas, starting views and suggested searches are in `data/campuses.json`.
 
 ## Credits
 
-- Heights: [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/). Tile loader: [3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) (Apache-2.0), with Google's Draco decoder (Apache-2.0).
 - Map data © OpenStreetMap contributors (ODbL), directly and via [Overture Maps](https://overturemaps.org) release 2026-12-16
 - Building codes: [cobalt-uoft/datasets](https://github.com/cobalt-uoft/datasets)
 - [three.js](https://threejs.org) (MIT) and the Overpass typeface (OFL), both bundled

@@ -68,9 +68,6 @@ body.walk #zin,body.walk #zout,body.walk #north{display:none}
 #banner strong{display:block;font-size:20px;line-height:1.2}#banner span{color:#c4d3ea;font-size:15px}#banner i{position:absolute;left:0;right:0;bottom:0;height:5px;background:#0a2145}#banner b{display:block;height:100%;background:#6d9bff;width:0}
 #hint,#credit{position:fixed;bottom:calc(12px + var(--safe-b));margin:0;font-size:13px;z-index:3;background:#ffffffd9;border-radius:6px;padding:5px 10px 3px}
 #hint{left:384px}#credit{right:16px}#credit a{color:inherit}
-#credit b{font-weight:400}
-#setup{border:0;border-radius:10px;padding:24px;width:min(480px,calc(100% - 24px));max-height:calc(100% - 24px);overflow-y:auto;color:var(--ink);box-shadow:0 10px 40px #0a214580}#setup::backdrop{background:#0a214599}
-#setup h2{margin:0 0 8px;font-size:24px;line-height:1.15}#setup p,#setup ol{margin:0 0 12px}#setup ol{padding-left:22px}#setup li{margin:4px 0}#setup a{color:var(--route)}#setup label{font-weight:700}#setup input{display:block;width:100%;height:44px;border:1px solid #8793a8;border-radius:6px;padding:3px 12px 0;margin-top:4px}
 #labels{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:1}
 .lb{position:absolute;left:0;top:0;display:none;white-space:nowrap;font-weight:800;font-size:15px;line-height:1;color:var(--ink);text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 6px #fff;will-change:transform}
 .lb.minor{font-weight:600;font-size:13px;color:#4c5568}.lb.street{font-weight:500;font-size:13px;color:#495566}
