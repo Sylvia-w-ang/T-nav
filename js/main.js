@@ -1,8 +1,8 @@
-import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=e91dc302';
-import { createScene, shared } from './scene.js?v=e91dc302';
-import { KINDS, createSpots, createMarkers } from './nearby.js?v=e91dc302';
-import { createLabels } from './labels.js?v=e91dc302';
-import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=e91dc302';
+import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=fc8ab6b1';
+import { createScene, shared } from './scene.js?v=fc8ab6b1';
+import { KINDS, createSpots, createMarkers } from './nearby.js?v=fc8ab6b1';
+import { createLabels } from './labels.js?v=fc8ab6b1';
+import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=fc8ab6b1';
 
 const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
@@ -105,18 +105,26 @@ function start(data, cfg, link) {
   function frame() { C.fit(st.route.pts, pads()); }
 
   function paint() {
-    const c = $('card'); c.replaceChildren(); c.hidden = false; c.classList.toggle('finding', !!st.find && !st.sel); c.classList.toggle('trip', !!st.route && !st.sel && !st.find); summary();
+    const c = $('card'); c.replaceChildren(); c.hidden = false; c.classList.toggle('finding', !!st.find && !st.sel); c.classList.toggle('help', !!KINDS[st.find?.kind]?.sos && !st.sel); c.classList.toggle('trip', !!st.route && !st.sel && !st.find); summary();
     const more = (show, hide) => { const m = el('button', '', c.classList.contains('short') ? show : hide); m.id = 'more'; Object.assign(m.dataset, { show, hide }); m.setAttribute('aria-expanded', !c.classList.contains('short')); m.onclick = () => tuck(!c.classList.contains('short')); c.prepend(m); };
     const acts = (...b) => { const d = el('div', 'acts'); for (const [t, f, cls, id] of b) { const x = el('button', cls, t); if (id) x.id = id; x.onclick = f; d.append(x); } c.append(d); return d; };
+    const call = (text, n) => { const a = el('a', 'call', text); a.href = 'tel:' + n.replace(/\D/g, ''); return a; };
     if (st.sel?.spot) {
-      const p = st.sel, back = () => { st.sel = null; paint(); }; c.append(el('h2', p.n.length > 16 ? 'long' : '', p.n), el('p', 'sub', p.a)); for (const f of p.facts) c.append(el('p', 'note', f));
+      const p = st.sel, back = () => { st.sel = null; paint(); }; c.append(el('h2', p.n.length > 16 ? 'long' : '', p.n), el('p', 'sub', p.a)); if (p.lock) c.append(el('p', 'note warn', p.lock)); for (const f of p.facts) c.append(el('p', 'note', f));
       acts(['Go here', () => goTo(p), 'go'], ...(st.route ? [['Stop on the way', () => goTo(p, true)]] : []), [st.find ? 'Back to list' : 'Close', back]);
     } else if (st.sel) {
       const p = st.sel; c.append(el('h2', '', p.code || p.n)); c.append(el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ') || 'Building'));
       acts(...(stops().length < 2 ? [['Go here', () => setPlace('to', p), 'go']] : []), ...(st.to ? [['Add stop', () => addStop(p), stops().length < 2 ? '' : 'go']] : []), ['Start here', () => setPlace('from', p)], ['Close', () => { st.sel = null; paint(); }]);
     } else if (st.find) {
-      const f = st.find, k = KINDS[f.kind], top = f.hits.slice(0, f.show); c.append(el('h2', 'long', `Nearest ${k.many}`), el('p', 'sub', f.hits.length ? `${f.hits.length} on this campus and nearby, closest first. On foot from ${f.from}.` : 'None can be reached on foot from here.'));
+      const f = st.find, k = KINDS[f.kind], top = f.hits.slice(0, f.show);
+      if (k.sos) {
+        c.append(el('h2', 'long', 'Emergency')); const d = el('div', 'calls'), b = call('Call 911', '911'), s = call('Campus Safety', '416-978-2222'); s.append(el('small', '', '416-978-2222')); d.append(b, s); c.append(el('p', 'sub', 'Call 911 first, then Campus Safety.'), d);
+        const t = el('div', 'kinds'); t.setAttribute('role', 'group'); t.setAttribute('aria-label', 'Show the nearest'); for (const [n, v] of Object.entries(KINDS)) if (v.sos && spots.list.some(p => p.kind === n)) { const x = el('button', '', v.short || v.one); x.setAttribute('aria-pressed', n === f.kind); x.onclick = () => n !== f.kind && find(n); t.append(x); } c.append(t);
+      }
+      c.append(...(k.sos ? [] : [el('h2', 'long', `Nearest ${k.many}`)]), el('p', 'sub', f.hits.length ? k.sos ? `${f.hits.length === 1 ? k.one : `${f.hits.length} ${k.many}, closest first`}. From ${f.from}. ` : `${f.hits.length} on this campus and nearby, closest first. On foot from ${f.from}.` : 'None can be reached on foot from here.'));
+      if (k.sos && canLocate && !st.here && C.mode !== 'walk') { const m = el('button', 'me', 'Use my location'); m.onclick = fromMe; c.lastChild.append(m); }
       const l = el('ul', 'near'); for (const h of top) { const li = el('li'), b = el('button'), d = el('div', '', h.p.n); d.append(el('small', '', h.p.a)); b.append(d, el('span', '', h.len ? `${h.minutes} min` : 'Here')); b.onclick = () => { st.sel = h.p; C.look(h.p.p[0] / 10, h.p.p[1] / 10, 260); paint(); }; li.append(b); l.append(li); } c.append(l);
+      if (k.sos) { if (f.kind === 'aed') c.append(el('p', 'note', data.safety.note)); const p = el('p', 'note', 'Not an emergency? Campus Safety: '); p.append(call(data.safety.line, data.safety.line)); c.append(p); }
       acts(...(f.hits.length > f.show ? [['Show more', () => { const y = c.scrollTop; f.show += 20; paint(); c.scrollTop = y; }]] : []), ['Close', () => find(null)]); more('Show list', 'Hide list');
     } else if (st.same && st.to.spot) c.append(el('p', 'note', `${st.to.n} is in the building you start from: ${st.to.a}.`));
     else if (st.same) c.append(el('p', 'note', 'Start and destination are the same building. Pick another one to get a route.'));
@@ -125,7 +133,7 @@ function start(data, cfg, link) {
       const r = st.route, b = el('p', 'big'), one = (n, u) => { const s = el('span'); s.append(el('b', '', n), u); return s; }, [len, unit] = nice(r.len).split(' ');
       b.append(one(r.minutes, 'min'), one(len, unit)); c.append(b); const many = r.stops.length > 1; if (many) c.append(el('p', 'note', `${r.stops.length} stops: ${r.stops.map(s => s.p.code || s.p.n).join(', then ')}.`));
       const mine = st.to.key === 'here', room = st.to.room ? `Room ${st.to.room} is ${floorHint(st.to.room) || 'inside'}. ` : '';
-      if (!many) c.append(el('p', 'note', room + (mine ? 'Ends at your location.' : st.to.spot ? (st.to.home && !st.to.home.near ? `Ends at a door of ${st.to.home.code || st.to.home.n}. Look inside${st.to.a === st.to.home.n ? '' : ': ' + st.to.a.split(', ').at(-1)}.` : 'Ends at the path closest to it.') : r.legs.at(-1)?.e.kind === KIND.link ? `Ends inside ${st.to.code || st.to.n}.` : st.to.near ? `Ends at the path closest to ${st.to.code || st.to.n}; its doors are not mapped.` : `Ends at a mapped door of ${st.to.code || st.to.n}.`)));
+      if (!many) c.append(el('p', st.to.sos ? 'note warn' : 'note', room + (mine ? 'Ends at your location.' : st.to.spot ? (st.to.home && !st.to.home.near ? `Ends at a door of ${st.to.home.code || st.to.home.n}. ${st.to.sos ? (st.to.at ? `Then: ${st.to.at}.` : '') : `Look inside${st.to.a === st.to.home.n ? '' : ': ' + st.to.a.split(', ').at(-1)}.`}` : `Ends at the path closest to it.${st.to.sos && st.to.at ? ` Then: ${st.to.at}.` : ''}`) : r.legs.at(-1)?.e.kind === KIND.link ? `Ends inside ${st.to.code || st.to.n}.` : st.to.near ? `Ends at the path closest to ${st.to.code || st.to.n}; its doors are not mapped.` : `Ends at a mapped door of ${st.to.code || st.to.n}.`)));
       if (r.mode === 'covered') c.append(el('p', 'note', r.covered > 5 ? `About ${nice(r.covered)} of it is indoors or under cover.` : 'No indoor or covered stretch helps on this trip.'));
       if (r.mode === 'stepfree') c.append(el('p', r.steps ? 'note warn' : 'note', r.steps ? `No route without steps is mapped here. This one has ${r.steps === 1 ? 'one flight' : r.steps + ' flights'}.` : 'No mapped steps. ' + ['Ramps, kerbs and door types are not checked.', 'The door is mapped as wheelchair accessible. Slopes and kerbs are not checked.', 'The only mapped door is marked not wheelchair accessible.'][r.door]));
       else if (r.steps) c.append(el('p', 'note', r.steps === 1 ? 'Has one flight of steps.' : `Has ${r.steps} flights of steps.`));
@@ -135,7 +143,7 @@ function start(data, cfg, link) {
       const ol = el('ol'); for (const d of r.directions) { const li = el('li', d.arrive ? 'stop' : d.inside ? 'in' : ''), k = el('button', '', d.arrive ? `${d.arrive}. ${d.text}` : d.text); k.append(el('span', '', d.arrive ? (d.minutes ? d.minutes + ' min' : 'No walk') : nice(d.len))); k.onclick = () => { const p = pointAt(r.pts, d.at); if (C.mode === 'walk') C.place(p[0], p[1], faceAlong(r.pts, d.at)); else C.look(p[0], p[1], 220); }; li.append(k); ol.append(li); } c.append(ol);
     } else if (st.from || st.to) { const p = st.to || st.from; c.append(el('h2', '', p.code || p.n), el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ')), el('p', 'note', st.to ? 'Pick a starting point to get a route.' : 'Pick a destination to get a route.')); acts([st.to ? 'Choose start' : 'Choose destination', () => type(st.to ? 0 : rows.length - 1), 'go']).classList.add('ph'); }
     else c.hidden = true;
-    for (const b of $('near').children) b.setAttribute('aria-pressed', st.find?.kind === b.dataset.k);
+    for (const b of $('near').children) b.setAttribute('aria-pressed', st.find?.kind === b.dataset.k); $('sos').setAttribute('aria-pressed', !!KINDS[st.find?.kind]?.sos);
     const trip = stops().filter(p => p.spot), near = st.find ? st.find.hits.filter(h => !trip.includes(h.p) && h.p !== st.sel) : []; if (rows[0].p?.spot) trip.unshift(rows[0].p); if (st.sel?.spot && !trip.includes(st.sel)) trip.unshift(st.sel);
     marks.set([...trip.map(p => ({ p, text: p.n, main: true })), ...near.map(h => ({ p: h.p }))]);
     sizes();
@@ -144,22 +152,30 @@ function start(data, cfg, link) {
 
   // ---- find the nearest ----
   const standing = () => pointPlace(graph, [C.walk.x, -C.walk.z], { key: 'stand', n: 'Where the walker is', a: 'On the map' });
-  function find(kind) {
+  function find(kind, fresh) {
+    const kept = !fresh && KINDS[kind]?.sos && KINDS[st.find?.kind]?.sos && st.find.at; // switching between emergency lists keeps the same starting point
     st.sel = null; if (!kind || st.find?.kind === kind) { st.find = null; $('card').classList.toggle('short', phone()); paint(); return; } closeList();
     // Measure from the walker while walking, else the chosen start, else this device, else the walker if they were put somewhere, else the middle of the view.
-    const walking = C.mode === 'walk', at = walking ? standing() : st.from || st.here || (st.placed ? standing() : pointPlace(graph, [C.goal.x, -C.goal.z], { key: 'middle', n: 'the middle of the map', a: '' }));
-    const hits = nearest(graph, at, spots.list.filter(p => p.kind === kind).map(spots.ready), st.mode); 
+    const walking = C.mode === 'walk', at = walking ? standing() : kept || (KINDS[kind].sos && st.here) || st.from || st.here || (st.placed ? standing() : pointPlace(graph, [C.goal.x, -C.goal.z], { key: 'middle', n: 'the middle of the map', a: '' }));
+    const hits = nearest(graph, at, spots.list.filter(p => p.kind === kind).map(spots.ready), KINDS[kind].sos && st.mode === 'covered' ? 'shortest' : st.mode);
     st.find = { kind, hits, show: 8, at, from: at.key === 'stand' ? 'where the walker is' : at.key === 'here' ? 'your location' : at.code || at.n };
     $('card').classList.remove('short'); paint();
     if (!walking && hits.length) { const pts = [[at.p[0] / 10, at.p[1] / 10], ...hits.slice(0, 5).map(h => [h.p.p[0] / 10, h.p.p[1] / 10])]; C.fit(pts, pads()); }
   }
+  /** Measure the emergency list from where this device is. */
+  function fromMe() {
+    navigator.geolocation.getCurrentPosition(g => { if (closed || !st.find) return; if (found(g)) { const k = st.find.kind; st.find = null; find(k, true); } else note(g.coords.accuracy > 200 ? 'Your location is too rough to use here.' : `You're not on the ${cfg.name} campus, so your location isn't used.`); },
+      () => { if (!closed) note('Your location is not available. Check the browser permission.'); }, { enableHighAccuracy: true, timeout: 10000 });
+  }
   /** Route to a found place. way: keep the trip and visit it first. */
   function goTo(p, way) {
     const at = st.find?.at, walking = C.mode === 'walk', ahead = way ? (st.nav ? st.route.stops.filter(s => s.at > st.prog + 8).map(s => s.p) : stops()) : [];
-    const from = walking ? standing() : st.from || (at && at.key !== 'middle' ? at : null); if (ahead.length > MOST - 2) { note(`A trip can have up to ${MOST - 1} destinations.`); return; }
+    if (p.sos && st.mode === 'covered') setMode('shortest', true); // no detours in an emergency
+    const from = walking ? standing() : (p.sos && at?.key === 'here' && at) || st.from || (at && at.key !== 'middle' ? at : null); if (ahead.length > MOST - 2) { note(`A trip can have up to ${MOST - 1} destinations.`); return; }
     st.find = null; rows.splice(0, rows.length, { p: from }, { p }, ...ahead.map(p => ({ p }))); drawRows(); st.sel = null; if (phone()) $('card').classList.add('short'); reroute(true); if (!from) type(0);
   }
-  $('near').replaceChildren(...Object.entries(KINDS).map(([k, v]) => { const b = el('button'); b.dataset.k = k; b.setAttribute('aria-pressed', false); b.setAttribute('aria-label', `Nearest ${v.many}`); b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${v.icon}"/></svg>`; b.append(v.one); b.onclick = () => find(k); return b; }));
+  $('sos').onclick = () => find(KINDS[st.find?.kind]?.sos ? null : 'aed');
+  $('near').replaceChildren(...Object.entries(KINDS).filter(([, v]) => !v.sos).map(([k, v]) => { const b = el('button'); b.dataset.k = k; b.setAttribute('aria-pressed', false); b.setAttribute('aria-label', `Nearest ${v.many}`); b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${v.icon}"/></svg>`; b.append(v.one); b.onclick = () => find(k); return b; }));
 
   // ---- drop the walker anywhere ----
   let arming = false;
@@ -244,10 +260,12 @@ function start(data, cfg, link) {
 
   // ---- search fields ----
   let field = null, hits = [], cur = 0;
-  const everything = [...data.places, ...spots.list];
+  const everything = [...data.places, ...spots.list.filter(p => !p.sos)];
+  const HELP = [['aed', /^(aeds?|defib|heart|emerg|first aid|sos|911|safety)/], ['phone', /^(emergency ph|code bl|blue (ph|li))/], ['office', /^(campus (saf|pol)|police|security)/], ['shelter', /^(emergency sh|shelter)/], ['er', /^(hospital|emergency (dep|room))/]];
+  const help = q => HELP.filter(([k, t]) => t.test(q.trim().toLowerCase()) && spots.list.some(p => p.kind === k)).map(([k]) => ({ key: 'find-' + k, find: k, code: '', n: `Nearest ${KINDS[k].many}`, a: 'Opens the emergency list' })).slice(-1);
   const popular = cfg.popular.map(k => byKey.get(k)).filter(Boolean);
   function openList(n) {
-    field = n; const i = rows[n].el, q = i.value, typed = q && !(rows[n].p && q === label(rows[n].p)); hits = typed ? search(everything, q) : [st.here, ...popular].filter(Boolean); cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
+    field = n; const i = rows[n].el, q = i.value, typed = q && !(rows[n].p && q === label(rows[n].p)); hits = typed ? [...help(q), ...search(everything, q)] : [st.here, ...popular].filter(Boolean); cur = 0; const l = $('list'); l.replaceChildren(); l.hidden = false;
     l.style.top = i.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top + 'px'; i.setAttribute('aria-expanded', 'true');
     if (!hits.length) l.append(el('li', 'none', `Nothing matches "${q}". Try a code like BA, or a name.`));
     hits.forEach((p, i) => { const li = el('li'); li.id = 'opt' + i; li.setAttribute('role', 'option'); li.append(el('b', '', p.code || (p.ttc ? 'TTC' : p.key === 'here' ? 'You' : p.spot && !p.n.startsWith(KINDS[p.kind].one) ? KINDS[p.kind].one : ''))); const d = el('div', '', p.n); d.append(el('small', '', p.room ? `Room ${p.room}, ${floorHint(p.room) || p.a}` : p.a)); li.append(d); li.onmousedown = e => e.preventDefault(); li.onclick = () => choose(i); /* on click, so a finger can scroll the list */ l.append(li); }); mark(); room();
@@ -257,7 +275,7 @@ function start(data, cfg, link) {
   const room = () => { if (field === null) return; const v = window.visualViewport; $('list').style.maxHeight = phone() && v ? Math.max(110, v.offsetTop + v.height - rows[field].el.getBoundingClientRect().bottom - 14) + 'px' : ''; };
   window.visualViewport?.addEventListener('resize', room, { signal });
   function closeList() { if (field === null) return; const i = rows[field]?.el; $('list').hidden = true; i?.setAttribute('aria-expanded', 'false'); i?.removeAttribute('aria-activedescendant'); field = null; }
-  function choose(i) { const w = field, p = hits[i]; if (!p) return; closeList(); setPlace(w, p); const gap = rows.findIndex(r => !r.p); if (gap >= 0) rows[gap].el.focus(); else { rows[w].el.blur(); if (st.route) unfold(false); } }
+  function choose(i) { const w = field, p = hits[i]; if (!p) return; closeList(); if (p.find) { const r = rows[w]; r.el.value = r.p ? label(r.p) : ''; r.el.blur(); unfold(false, true); if (st.find?.kind !== p.find) find(p.find); return; } setPlace(w, p); const gap = rows.findIndex(r => !r.p); if (gap >= 0) rows[gap].el.focus(); else { rows[w].el.blur(); if (st.route) unfold(false); } }
 
   // ---- the list of places: add, remove, drag to reorder ----
   const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', d); s.append(p); return s; };

@@ -48,6 +48,13 @@ which way to go, what the buildings look like, and where to get food or coffee n
 - **Food** and **Coffee** list the nearest places by walking time
 - **Indoor links** shows tunnels, bridges and covered passages
 
+**In an emergency**
+
+- **Emergency** has buttons to call 911 and Campus Safety
+- It lists the nearest AEDs (defibrillators), emergency phones and shelter points, the Campus Safety office, and hospital
+  emergency departments near St. George
+- AEDs show the floor and room to look for
+
 <br clear="right">
 
 <details>
@@ -102,7 +109,7 @@ Walking time is distance at 1.35 m/s, plus 8 seconds for each street crossing.
 | `js/router.js` | Search, routes and directions |
 | `js/scene.js`, `js/labels.js` | Drawing the map and its labels |
 | `js/controls.js` | Camera, walking and touch controls |
-| `js/nearby.js` | Food and coffee |
+| `js/nearby.js` | Food, coffee and emergency places |
 | `data/` | Campus data, settings and hand corrections |
 | `scripts/` | Downloading and preparing the data |
 | `test/` | Automated tests |
@@ -143,11 +150,19 @@ node scripts/stamp.mjs
 To do one campus, name it: `bash scripts/fetch_all.sh utm`, then `python3 scripts/bake.py utm`.
 
 - `data/overrides.json` holds the corrections: building names, indoor links, and food and coffee places
+- `data/safety.json` holds the emergency numbers, AED lists and shelter points
 - `data/campuses.json` holds each campus's area, starting view and suggested searches
 
 To fix a path, door or café for everyone, edit it on [OpenStreetMap](https://www.openstreetmap.org), then update the data.
 
 ## Known limits
+
+**Emergency places**
+
+- Always call 911 first. This map is not an official safety tool, and an AED may have been moved or be behind a locked door.
+- St. George has 19 AEDs on the map, mostly around the engineering and medical buildings. The campus has more.
+- Scarborough's 10 AEDs come from a 2018 list. Mississauga's 75 come from the map its student emergency team keeps.
+- Emergency phones come from OpenStreetMap, and some are probably missing.
 
 **Indoors and doors**
 
@@ -182,5 +197,8 @@ To fix a path, door or café for everyone, edit it on [OpenStreetMap](https://ww
 - **Dining lists:** U of T [St. George](https://foodservices.utoronto.ca/where-to-eat/),
   [Mississauga](https://www.utm.utoronto.ca/hospitality/Food) and
   [Scarborough](https://www.utsc.utoronto.ca/food/where-eat)
+- **Emergency places:** U of T [Emergency Preparedness](https://preparedness.utoronto.ca/safety-features/) (numbers and
+  shelter points), [ECSpeRT](https://ecspert.ca/aeds/) (Mississauga AEDs), U of T Scarborough
+  [Environmental Health and Safety](https://www.utsc.utoronto.ca/ehs/) (Scarborough AEDs) and OpenStreetMap
 - **Software and type:** [three.js](https://threejs.org) (MIT) and the Overpass typeface (OFL), both included here
 - **Inspiration:** [ThruLoo](https://github.com/DylanRolfe/ThruLoo). None of its code or data is used.

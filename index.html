@@ -20,7 +20,7 @@
   addEventListener('error', e => { if (!up && (!e.target || e.target === window || e.target.tagName === 'SCRIPT')) window.repair(); }, true);
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=e91dc302">
+<link rel="stylesheet" href="style.css?v=fc8ab6b1">
 </head>
 <body class="map">
 <canvas id="view" tabindex="0" aria-label="3D campus map"></canvas>
@@ -53,6 +53,7 @@
 </nav>
 </div>
 <div id="tools">
+  <button id="sos" aria-pressed="false" aria-label="Emergency: who to call, nearest AED, phone and shelter"><svg viewBox="0 0 24 24"><path d="M12 3l7 2.5V11c0 5-3 8-7 10-4-2-7-5-7-10V5.5zM12 8v7M8.5 11.5h7"/></svg><span>Emergency</span></button>
   <button id="drop" aria-pressed="false" aria-label="Drop the walker anywhere: drag onto the map, or press and then pick a spot" title="Drag me onto the map"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.7"/><path d="M8.5 15v-3.5a3.5 3.5 0 0 1 7 0V15M10 14v7m4-7v7"/></svg></button>
   <button id="locate" aria-label="Show my location" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button>
   <button id="north" aria-label="Turn north up"><svg viewBox="0 0 24 24" id="needle"><path d="M12 3l5 9H7z" class="n"/><path d="M12 21l-5-9h10z" class="s"/></svg></button>
@@ -67,6 +68,6 @@
 <p id="hint"></p>
 <p id="credit"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, <a href="https://overturemaps.org">Overture Maps</a><span>. Independent project, not run by U of T.</span></p>
 <div id="boot"><p>Loading the campus <span id="pct"></span></p></div>
-<script type="module" src="js/main.js?v=e91dc302"></script>
+<script type="module" src="js/main.js?v=fc8ab6b1"></script>
 </body>
 </html>

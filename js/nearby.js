@@ -1,15 +1,28 @@
-// Food and coffee: the data behind "find the nearest", and its markers on the map.
-import { pointPlace } from './router.js?v=e91dc302';
+// Food, coffee and emergency places: the data behind "find the nearest", and the markers on the map.
+import { pointPlace } from './router.js?v=fc8ab6b1';
 export const KINDS = {
   food: { one: 'Food', many: 'places to eat', al: ['food', 'restaurant', 'lunch'], icon: 'M7 3v6a2 2 0 0 0 4 0V3M9 3v18M17 21v-7h-2.5V7c0-2.5 1-4 2.5-4z' },
   coffee: { one: 'Coffee', many: 'coffee places', al: ['coffee', 'cafe', 'tea'], icon: 'M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3m4-3v3' },
+  // sos: shown under Emergency, and left out of the search box, which cannot tell which one is close
+  aed: { sos: true, one: 'AED', many: 'AEDs', icon: 'M12 20.5S3.5 15.5 3.5 9.3A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 8.5 1.7C20.5 15.5 12 20.5 12 20.5zM12.8 9.5l-2.3 3.3h3L11.2 16' },
+  phone: { sos: true, one: 'Emergency phone', short: 'Phone', many: 'emergency phones', icon: 'M6.5 3.5l3 .5 1 4-2 1.7a12 12 0 0 0 5.8 5.8l1.7-2 4 1 .5 3a2 2 0 0 1-2 2.5A15.5 15.5 0 0 1 4 5.5a2 2 0 0 1 2.5-2z' },
+  office: { sos: true, one: 'Campus Safety office', short: 'Safety', many: 'Campus Safety offices', icon: 'M12 3l7 2.5V11c0 5-3 8-7 10-4-2-7-5-7-10V5.5zM9 12l2.2 2.2L15.2 10' },
+  shelter: { sos: true, one: 'Emergency shelter point', short: 'Shelter', many: 'emergency shelter points', icon: 'M3.5 11.5L12 4l8.5 7.5M6 10v10h12V10M12 20v-6' },
+  er: { sos: true, one: 'Hospital emergency department', short: 'Hospital', many: 'hospital emergency departments', icon: 'M7 4v16M17 4v16M7 12h10' },
 };
+const SOURCE = { osm: 'Mapped by OpenStreetMap volunteers, not checked by U of T.', osmu: 'From OpenStreetMap, which credits U of T’s safety page.', uoft: 'From U of T’s emergency preparedness site, December 2026.' };
+const ABOUT = { shelter: 'U of T opens shelter points when they are needed, and says so through UTAlert.', phone: 'Connects you to Campus Safety.' };
 const DAY = { Mo: 'Mon', Tu: 'Tue', We: 'Wed', Th: 'Thu', Fr: 'Fri', Sa: 'Sat', Su: 'Sun' };
 const floor = l => (!/^-?\d+$/.test(l || '') ? '' : +l < 0 ? 'basement' : +l === 0 ? 'ground floor' : 'level ' + l);
 
 /** Turn the baked list into places that can be searched for and routed to. */
 export function createSpots(data, graph, byB) {
   const list = (data.spots || []).map(s => {
+    if (KINDS[s.k].sos) {
+      const k = KINDS[s.k], home = byB.get(s.b), name = s.n || (home ? home.code && s.k === 'aed' ? home.code : home.n : ''), title = s.k === 'aed' ? 'AED' + (name || s.ad ? ', ' + (name || s.ad) : '') : s.k === 'office' ? k.one : name || k.one;
+      const a = [(name !== home?.n || s.k === 'office') && !(s.n && s.k !== 'shelter') && home?.n, !(s.k === 'aed' && !name) && s.ad, s.at, s.lock && 'may be locked'].filter(Boolean).join(', ');
+      return { key: s.id, kind: s.k, spot: true, sos: true, code: '', n: title, a: a || (home ? k.one : s.k === 'er' ? 'Emergency department' : 'Outdoors'), al: [], b: s.b, p: s.p, at: s.at, home, facts: [ABOUT[s.k], s.src === 'list' ? data.safety.source : SOURCE[s.src]].filter(Boolean), lock: s.lock ? 'Kept in a locked or staffed room. You may not be able to get in.' : '' };
+    }
     const k = KINDS[s.k], home = byB.get(s.b), house = home ? home.code || home.n : '', where = [home?.n || s.ad, floor(s.l)].filter(Boolean).join(', ');
     const facts = [s.w === 'yes' || s.w === 'designated' ? 'Marked wheelchair accessible.' : s.w === 'no' ? 'Marked not wheelchair accessible.' : '', s.customers ? 'For customers.' : '', s.c ? s.c[0].toUpperCase() + s.c.slice(1) + '.' : '', s.o ? 'Hours on the map: ' + s.o.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su)\b/g, d => DAY[d]).replace(/;\s*/g, '; ') + '.' : '', s.ok ? 'On U of T’s own food list.' : s.v ? 'From a business directory, so it may have moved or closed.' : ''].filter(Boolean).map(t => (/[.]$/.test(t) ? t : t + '.'));
     return { key: s.id, kind: s.k, spot: true, code: '', n: s.n || (house ? `${k.one}, ${house}` : k.one), a: where || (s.b < 0 ? 'Outdoors' : 'Building not named on this map'), al: k.al, b: s.b, p: s.p, facts, home };
@@ -28,7 +41,7 @@ export function createMarkers(host, { THREE, camera, land }, pick) {
     /** list: [{ p, text, main }] in order of importance. */
     set(list) {
       host.replaceChildren(); key = '';
-      items = list.map(({ p, text, main }, i) => { const b = document.createElement('button'); b.className = 'mk ' + p.kind + (main ? ' main' : ''); b.tabIndex = -1; b.innerHTML = svg(KINDS[p.kind].icon); b.title = p.n; b.setAttribute('aria-label', p.n); if (text) { const t = document.createElement('span'); t.textContent = text; b.append(t); } b.style.zIndex = 200 - i; b.onclick = () => pick(p); host.append(b); return { b, p, main }; });
+      items = list.map(({ p, text, main }, i) => { const b = document.createElement('button'); b.className = 'mk ' + p.kind + (p.sos ? ' sos' : '') + (main ? ' main' : ''); b.tabIndex = -1; b.innerHTML = svg(KINDS[p.kind].icon); b.title = p.n; b.setAttribute('aria-label', p.n); if (text) { const t = document.createElement('span'); t.textContent = text; b.append(t); } b.style.zIndex = 200 - i; b.onclick = () => pick(p); host.append(b); return { b, p, main }; });
     },
     update(W, H, focus) { // focus: the walker, when walking; far ones are left out then
       const m = camera.matrixWorld.elements, k = [m[12], m[13], m[14], m[8], m[9], W, H, land.look].join(); if (k === key) return; key = k; const taken = new Set(); // places come in order of importance: one that would cover an earlier one waits until you zoom in

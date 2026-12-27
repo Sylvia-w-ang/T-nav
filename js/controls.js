@@ -1,5 +1,5 @@
 // Camera rigs, input and walking. Two modes: 'map' (pan, zoom, turn) and 'walk' (third person).
-import { dist } from './router.js?v=e91dc302';
+import { dist } from './router.js?v=fc8ab6b1';
 export const STROLL = 3.4, SLOWEST = 1.4, FASTEST = 60; // metres per second
 const FAR = 3000; // metres, furthest zoom
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));

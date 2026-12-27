@@ -1,4 +1,4 @@
-"""Fetch building doors, indoor corridors, food and coffee straight from OpenStreetMap into raw/<campus>/osm.json.
+"""Fetch building doors, indoor corridors, food, coffee and emergency places straight from OpenStreetMap into raw/<campus>/osm.json.
 Usage: python scripts/fetch_osm.py utm raw/utm [cached_tile.json ...]"""
 import json, os, sys, urllib.request
 TILES = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../data/campuses.json')))[sys.argv[1]]['osm']
@@ -26,5 +26,10 @@ for x in els.values():
     pts = [[x['lon'], x['lat']]] if x['type'] == 'node' else [at(n) for n in x['nodes'][:-1]]
     spots.append(dict(id=x['type'][0] + str(x['id']), k=kind, n=t.get('name', ''), at=[sum(p[i] for p in pts) / len(pts) for i in (0, 1)], l=t.get('level', ''), o=t.get('opening_hours', ''), w=t.get('wheelchair', ''),
                       c=(t.get('cuisine') or '').replace('_', ' ').replace(';', ', '), ad=(t.get('addr:housenumber', '') + ' ' + t['addr:street']).strip() if 'addr:street' in t else '', customers=t.get('access') == 'customers'))
-json.dump(dict(doors=doors, halls=halls, spots=spots), open(os.path.join(sys.argv[2], 'osm.json'), 'w'))
-print(len(doors), 'doors,', len(halls), 'corridors,', len(spots), 'places for food and coffee')
+safety = []
+for x in els.values():
+    t = x.get('tags', {}); kind = {'defibrillator': 'aed', 'phone': 'phone'}.get(t.get('emergency')) or {'emergency_room': 'er'}.get(t.get('amenity'))
+    if kind and x['type'] == 'node' and t.get('access') not in ('private', 'no'):
+        safety.append(dict(id='n' + str(x['id']), k=kind, lo=[x['lon'], x['lat']], at=t.get('defibrillator:location') or t.get('defibrillator:location:en', ''), src='osmu' if 'utoronto.ca' in t.get('source', '') else 'osm'))
+json.dump(dict(doors=doors, halls=halls, spots=spots, safety=safety), open(os.path.join(sys.argv[2], 'osm.json'), 'w'))
+print(len(doors), 'doors,', len(halls), 'corridors,', len(spots), 'places for food and coffee,', len(safety), 'emergency places')

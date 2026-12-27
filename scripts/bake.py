@@ -367,8 +367,33 @@ for f in sorted(json.load(open(os.path.join(RAW, 'place.geojson')))['features'],
     spots.append(dict(id='v' + re.sub('[^0-9a-z]', '', q['id'])[:12], k=kind, n=n, ad=ad, c=t['primary'].replace('_', ' '), v=1, p=p, b=inside(g)))
 print('spots from osm, overrides, overture:', count[0], count[1] - count[0], len(spots) - count[1])
 out['spots'] = [{k: v for k, v in s.items() if v not in ('', False) or k in ('n',)} for s in spots]
+# Emergency places: points from OpenStreetMap, plus the official lists in data/safety.json.
+sf = json.load(open(os.path.join(ROOT, 'data/safety.json')))[ID]; safe = []
+def building_at(g, far=12):  # the building a point is in, or the closest one when the point is just outside
+    b = inside(g); return b if b >= 0 else min(((blds[i][0].distance(g), int(i)) for i in btree.query(g.buffer(far)) if blds[i][0].distance(g) < far), default=(0, -1))[1]
+def beside(g):  # the closest named building, to say where something outdoors is
+    d, n = min(((blds[p['b']][0].distance(g), p['n']) for p in places if p['b'] >= 0), default=(999, '')); return 'By ' + n if d < 70 else ''
+station = lambda g: next((p['n'] for p in sorted(places, key=lambda p: math.dist(p['p'], dm([(g.x, g.y)]))) if p.get('ttc') and math.dist(p['p'], dm([(g.x, g.y)])) < 1300), '')
+for s in sorted(osm['safety'], key=lambda s: s['id']):
+    g = proj(Point(*s['lo']))
+    if not g.within(CORE): continue
+    d = dict(id=s['id'], k=s['k'], n='', at='', p=dm([(g.x, g.y)]), b=-1, src=s['src'])
+    if s['k'] == 'er': d['n'], d['at'] = sf['er'][s['id']]
+    elif s['k'] == 'phone': d['ad'] = beside(g)
+    else:
+        say = sf.get('say', {}).get(s['id'], [s['at']]); d['at'] = say[0]; d['lock'] = len(say) > 1
+        if s['src'] == 'osm' and 'fare' in d['at'] or 'station' in d['at'].lower(): d['ad'] = station(g)
+        else: d['b'] = building_at(g)
+    safe.append(d)
+for k, rows in (('aed', sf.get('aed', [])), ('shelter', sf['shelter']), ('office', [sf['office']])):
+    for i, (code, at, *more_) in enumerate(rows):
+        pos, n, lock = (more_ + [None, '', 0][len(more_):]); g = proj(Point(*pos)) if pos else None
+        home = dict(b=-1, p=None) if code == '-' else by_code[code] if code else dict(b=building_at(g), p=None)
+        safe.append(dict(id=f'{k}{i + 1}', k=k, n=n if k == 'aed' else code and k == 'shelter' and at in ('Athletic Centre',) and at or '', at='' if at == 'Athletic Centre' else at, p=dm([(g.x, g.y)]) if g else home['p'], b=home['b'], src='list' if k == 'aed' else 'uoft', lock=bool(lock)))
+out['spots'] += [{k: v for k, v in s.items() if v not in ('', False) or k == 'n'} for s in safe]
+out['safety'] = {k: sf[k] for k in ('line', 'note', 'source') if k in sf}
 from collections import Counter
-print('spots', Counter(s['k'] for s in spots), 'inside', sum(s['b'] >= 0 for s in spots))
+print('spots', Counter(s['k'] for s in out['spots']), 'inside', sum(s['b'] >= 0 for s in out['spots']))
 json.dump(out, open(os.path.join(ROOT, f'data/{ID}.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
 print({k: len(v) for k, v in out.items() if hasattr(v, '__len__')}, os.path.getsize(os.path.join(ROOT, f'data/{ID}.json')) // 1024, 'KB')
 print('coded', sum(1 for q in places if q['code']), 'with mapped doors', sum(1 for q in places if q['code'] and not q.get('near')))
