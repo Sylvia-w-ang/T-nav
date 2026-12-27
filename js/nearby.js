@@ -1,5 +1,6 @@
 // Food, coffee and emergency places: the data behind "find the nearest", and the markers on the map.
-import { pointPlace } from './router.js?v=fc8ab6b1';
+import { parse } from './hours.js?v=3486fd71';
+import { pointPlace } from './router.js?v=3486fd71';
 export const KINDS = {
   food: { one: 'Food', many: 'places to eat', al: ['food', 'restaurant', 'lunch'], icon: 'M7 3v6a2 2 0 0 0 4 0V3M9 3v18M17 21v-7h-2.5V7c0-2.5 1-4 2.5-4z' },
   coffee: { one: 'Coffee', many: 'coffee places', al: ['coffee', 'cafe', 'tea'], icon: 'M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h1.5a2.5 2.5 0 0 1 0 5H16M8 3v3m4-3v3' },
@@ -12,7 +13,7 @@ export const KINDS = {
 };
 const SOURCE = { osm: 'Mapped by OpenStreetMap volunteers, not checked by U of T.', osmu: 'From OpenStreetMap, which credits U of T’s safety page.', uoft: 'From U of T’s emergency preparedness site, December 2026.' };
 const ABOUT = { shelter: 'U of T opens shelter points when they are needed, and says so through UTAlert.', phone: 'Connects you to Campus Safety.' };
-const DAY = { Mo: 'Mon', Tu: 'Tue', We: 'Wed', Th: 'Thu', Fr: 'Fri', Sa: 'Sat', Su: 'Sun' };
+const HOURS = { page: 'Hours are from U of T’s dining pages, for the 2026 to 2027 school year. Exam weeks can differ.', copy: 'Term hours from a saved copy of U of T’s dining pages. Check before a special trip.', union: 'Hours are from the student union’s site.', osm: 'Hours are from OpenStreetMap and may be out of date.' };
 const floor = l => (!/^-?\d+$/.test(l || '') ? '' : +l < 0 ? 'basement' : +l === 0 ? 'ground floor' : 'level ' + l);
 
 /** Turn the baked list into places that can be searched for and routed to. */
@@ -24,8 +25,8 @@ export function createSpots(data, graph, byB) {
       return { key: s.id, kind: s.k, spot: true, sos: true, code: '', n: title, a: a || (home ? k.one : s.k === 'er' ? 'Emergency department' : 'Outdoors'), al: [], b: s.b, p: s.p, at: s.at, home, facts: [ABOUT[s.k], s.src === 'list' ? data.safety.source : SOURCE[s.src]].filter(Boolean), lock: s.lock ? 'Kept in a locked or staffed room. You may not be able to get in.' : '' };
     }
     const k = KINDS[s.k], home = byB.get(s.b), house = home ? home.code || home.n : '', where = [home?.n || s.ad, floor(s.l)].filter(Boolean).join(', ');
-    const facts = [s.w === 'yes' || s.w === 'designated' ? 'Marked wheelchair accessible.' : s.w === 'no' ? 'Marked not wheelchair accessible.' : '', s.customers ? 'For customers.' : '', s.c ? s.c[0].toUpperCase() + s.c.slice(1) + '.' : '', s.o ? 'Hours on the map: ' + s.o.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su)\b/g, d => DAY[d]).replace(/;\s*/g, '; ') + '.' : '', s.ok ? 'On U of T’s own food list.' : s.v ? 'From a business directory, so it may have moved or closed.' : ''].filter(Boolean).map(t => (/[.]$/.test(t) ? t : t + '.'));
-    return { key: s.id, kind: s.k, spot: true, code: '', n: s.n || (house ? `${k.one}, ${house}` : k.one), a: where || (s.b < 0 ? 'Outdoors' : 'Building not named on this map'), al: k.al, b: s.b, p: s.p, facts, home };
+    const week = parse(s.o), facts = [s.w === 'yes' || s.w === 'designated' ? 'Marked wheelchair accessible.' : s.w === 'no' ? 'Marked not wheelchair accessible.' : '', s.customers ? 'For customers.' : '', s.c ? s.c[0].toUpperCase() + s.c.slice(1) + '.' : '', s.ok ? 'On U of T’s own food list.' : s.v ? 'From a business directory, so it may have moved or closed.' : ''].filter(Boolean).map(t => (/[.]$/.test(t) ? t : t + '.'));
+    return { key: s.id, kind: s.k, spot: true, code: '', n: s.n || (house ? `${k.one}, ${house}` : k.one), a: where || (s.b < 0 ? 'Outdoors' : 'Building not named on this map'), al: k.al, b: s.b, p: s.p, facts, home, o: s.o, hs: s.hs, x: s.x, week, hours: week ? HOURS[s.hs || 'osm'] : '', maps: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent([s.n || k.one, home?.n || s.ad, data.id === 'utm' ? 'Mississauga' : 'Toronto'].filter(Boolean).join(', ')) };
   });
   /** Work out where routes to a place end, the first time it is needed: a door of its building, or the closest path. */
   const ready = p => { if (p?.spot && !p.d) { if (p.home && !p.home.near) { p.d = p.home.d; p.h = p.home.h; p.w = p.home.w; } else p.d = pointPlace(graph, [p.p[0] / 10, p.p[1] / 10], {}).d; } return p; };

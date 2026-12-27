@@ -45,7 +45,7 @@ which way to go, what the buildings look like, and where to get food or coffee n
 - Switch between a 2D and a 3D map
 - **Show me** flies along the route, and **Walk it** lets you walk it
 - Drop the walker anywhere on campus and set the walking speed, from 5 to 216 km/h
-- **Food** and **Coffee** list the nearest places by walking time
+- **Food** and **Coffee** list the nearest places by walking time, with opening hours and whether each is open now
 - **Indoor links** shows tunnels, bridges and covered passages
 
 **In an emergency**
@@ -108,6 +108,7 @@ Walking time is distance at 1.35 m/s, plus 8 seconds for each street crossing.
 | `js/main.js` | Interface and trip planning |
 | `js/router.js` | Search, routes and directions |
 | `js/scene.js`, `js/labels.js` | Drawing the map and its labels |
+| `js/hours.js` | Opening hours |
 | `js/controls.js` | Camera, walking and touch controls |
 | `js/nearby.js` | Food, coffee and emergency places |
 | `data/` | Campus data, settings and hand corrections |
@@ -150,6 +151,7 @@ node scripts/stamp.mjs
 To do one campus, name it: `bash scripts/fetch_all.sh utm`, then `python3 scripts/bake.py utm`.
 
 - `data/overrides.json` holds the corrections: building names, indoor links, and food and coffee places
+- `data/hours.json` holds the opening hours of U of T's places, with their winter break dates
 - `data/safety.json` holds the emergency numbers, AED lists and shelter points
 - `data/campuses.json` holds each campus's area, starting view and suggested searches
 
@@ -179,6 +181,9 @@ To fix a path, door or café for everyone, edit it on [OpenStreetMap](https://ww
 **Food and coffee**
 
 - The list is not complete, and some places may have moved or closed. Entries from a business directory say so.
+- About 290 of the 440 places have no hours listed. Each card links to Google Maps so you can check.
+- Hours for U of T's own places are for the 2026 to 2027 school year and need updating every term. Some come from saved
+  copies of U of T's pages, because the live ones only showed the winter break. Other hours come from OpenStreetMap.
 - U of T's dining lists were added by hand in December 2026. Scarborough's came from a search summary of its page, so it is
   the least certain.
 

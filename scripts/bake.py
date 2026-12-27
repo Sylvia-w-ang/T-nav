@@ -366,7 +366,18 @@ for f in sorted(json.load(open(os.path.join(RAW, 'place.geojson')))['features'],
     kind = 'coffee' if t['primary'] in ('cafe', 'coffee_shop', 'tea_room', 'bubble_tea_shop') else 'food'
     spots.append(dict(id='v' + re.sub('[^0-9a-z]', '', q['id'])[:12], k=kind, n=n, ad=ad, c=t['primary'].replace('_', ' '), v=1, p=p, b=inside(g)))
 print('spots from osm, overrides, overture:', count[0], count[1] - count[0], len(spots) - count[1])
-out['spots'] = [{k: v for k, v in s.items() if v not in ('', False) or k in ('n',)} for s in spots]
+# Opening hours: OpenStreetMap's, unless data/hours.json has them for that place.
+hrs = json.load(open(os.path.join(ROOT, 'data/hours.json')))[ID]; done = set(); coded = {p['b'] for p in places if p['code'] and p['b'] >= 0}
+for n, where, o, src, *x in hrs['places']:
+    home = by_code.get(where); hit = [i for i, q in enumerate(spots) if q['n'] == n and (not where or (q['b'] == home['b'] if home else q.get('ad') == where))]
+    assert len(hit) == 1, (ID, n, where, len(hit)); q = spots[hit[0]]; done.add(hit[0])
+    if src != 'osm': q['o'] = o; q['hs'] = src
+    x = x[0] if x else [hrs['rest']]
+    if x: q['x'] = x
+for i, q in enumerate(spots):
+    if i in done: continue
+    if q.get('ok'): q['x'] = [hrs['rest']]
+    elif q['b'] in coded: q['x'] = [hrs['rest'][:2] + ['?']]  # in a campus building, but on no official list
 # Emergency places: points from OpenStreetMap, plus the official lists in data/safety.json.
 sf = json.load(open(os.path.join(ROOT, 'data/safety.json')))[ID]; safe = []
 def building_at(g, far=12):  # the building a point is in, or the closest one when the point is just outside
@@ -390,7 +401,8 @@ for k, rows in (('aed', sf.get('aed', [])), ('shelter', sf['shelter']), ('office
         pos, n, lock = (more_ + [None, '', 0][len(more_):]); g = proj(Point(*pos)) if pos else None
         home = dict(b=-1, p=None) if code == '-' else by_code[code] if code else dict(b=building_at(g), p=None)
         safe.append(dict(id=f'{k}{i + 1}', k=k, n=n if k == 'aed' else code and k == 'shelter' and at in ('Athletic Centre',) and at or '', at='' if at == 'Athletic Centre' else at, p=dm([(g.x, g.y)]) if g else home['p'], b=home['b'], src='list' if k == 'aed' else 'uoft', lock=bool(lock)))
-out['spots'] += [{k: v for k, v in s.items() if v not in ('', False) or k == 'n'} for s in safe]
+out['spots'] = [{k: v for k, v in s.items() if v not in ('', False) or k == 'n'} for s in spots] + [{k: v for k, v in s.items() if v not in ('', False) or k == 'n'} for s in safe]
+out['until'] = hrs['until']
 out['safety'] = {k: sf[k] for k in ('line', 'note', 'source') if k in sf}
 from collections import Counter
 print('spots', Counter(s['k'] for s in out['spots']), 'inside', sum(s['b'] >= 0 for s in out['spots']))

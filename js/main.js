@@ -1,8 +1,9 @@
-import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=fc8ab6b1';
-import { createScene, shared } from './scene.js?v=fc8ab6b1';
-import { KINDS, createSpots, createMarkers } from './nearby.js?v=fc8ab6b1';
-import { createLabels } from './labels.js?v=fc8ab6b1';
-import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=fc8ab6b1';
+import { buildGraph, findTrip, nearest, search, floorHint, dist, KIND, pointPlace, onCampus } from './router.js?v=3486fd71';
+import { createScene, shared } from './scene.js?v=3486fd71';
+import { status, table } from './hours.js?v=3486fd71';
+import { KINDS, createSpots, createMarkers } from './nearby.js?v=3486fd71';
+import { createLabels } from './labels.js?v=3486fd71';
+import { createControls, createWorld, pointAt, STROLL, SLOWEST, FASTEST } from './controls.js?v=3486fd71';
 
 const $ = id => document.getElementById(id), body = document.body, el = (t, c, s) => { const e = document.createElement(t); if (c) e.className = c; if (s !== undefined) e.textContent = s; return e; };
 const fail = m => { $('boot').classList.remove('off'); $('boot').firstElementChild.textContent = m; };
@@ -108,10 +109,18 @@ function start(data, cfg, link) {
     const c = $('card'); c.replaceChildren(); c.hidden = false; c.classList.toggle('finding', !!st.find && !st.sel); c.classList.toggle('help', !!KINDS[st.find?.kind]?.sos && !st.sel); c.classList.toggle('trip', !!st.route && !st.sel && !st.find); summary();
     const more = (show, hide) => { const m = el('button', '', c.classList.contains('short') ? show : hide); m.id = 'more'; Object.assign(m.dataset, { show, hide }); m.setAttribute('aria-expanded', !c.classList.contains('short')); m.onclick = () => tuck(!c.classList.contains('short')); c.prepend(m); };
     const acts = (...b) => { const d = el('div', 'acts'); for (const [t, f, cls, id] of b) { const x = el('button', cls, t); if (id) x.id = id; x.onclick = f; d.append(x); } c.append(d); return d; };
+    const now = p => { const s = status(p, data.until); return el('span', 'now ' + s.is, s.text); };
     const call = (text, n) => { const a = el('a', 'call', text); a.href = 'tel:' + n.replace(/\D/g, ''); return a; };
     if (st.sel?.spot) {
-      const p = st.sel, back = () => { st.sel = null; paint(); }; c.append(el('h2', p.n.length > 16 ? 'long' : '', p.n), el('p', 'sub', p.a)); if (p.lock) c.append(el('p', 'note warn', p.lock)); for (const f of p.facts) c.append(el('p', 'note', f));
-      acts(['Go here', () => goTo(p), 'go'], ...(st.route ? [['Stop on the way', () => goTo(p, true)]] : []), [st.find ? 'Back to list' : 'Close', back]);
+      const p = st.sel, back = () => { st.sel = null; paint(); }; c.append(el('h2', p.n.length > 16 ? 'long' : '', p.n), el('p', 'sub', p.a));
+      const go = () => acts(['Go here', () => goTo(p), 'go'], ...(st.route ? [['Stop on the way', () => goTo(p, true)]] : []), [st.find ? 'Back to list' : 'Close', back]);
+      if (!p.sos) {
+        const h = el('p', 'today'); h.append(now(p)); c.append(h); go();
+        if (p.week) { const d = el('dl', 'week'); for (const [a, b] of table(p.week)) d.append(el('dt', '', a), el('dd', '', b)); c.append(d, el('p', 'note', p.hours)); }
+      }
+      if (p.lock) c.append(el('p', 'note warn', p.lock)); for (const f of p.facts) c.append(el('p', 'note', f));
+      if (p.maps) { const a = el('a', 'maps', p.week ? 'Check on Google Maps' : 'Look up hours on Google Maps'); a.href = p.maps; a.target = '_blank'; a.rel = 'noopener'; const w = el('p', 'note'); w.append(a); c.append(w); }
+      if (p.sos) go();
     } else if (st.sel) {
       const p = st.sel; c.append(el('h2', '', p.code || p.n)); c.append(el('p', 'sub', [p.code && p.n, p.a].filter(Boolean).join(', ') || 'Building'));
       acts(...(stops().length < 2 ? [['Go here', () => setPlace('to', p), 'go']] : []), ...(st.to ? [['Add stop', () => addStop(p), stops().length < 2 ? '' : 'go']] : []), ['Start here', () => setPlace('from', p)], ['Close', () => { st.sel = null; paint(); }]);
@@ -123,7 +132,7 @@ function start(data, cfg, link) {
       }
       c.append(...(k.sos ? [] : [el('h2', 'long', `Nearest ${k.many}`)]), el('p', 'sub', f.hits.length ? k.sos ? `${f.hits.length === 1 ? k.one : `${f.hits.length} ${k.many}, closest first`}. From ${f.from}. ` : `${f.hits.length} on this campus and nearby, closest first. On foot from ${f.from}.` : 'None can be reached on foot from here.'));
       if (k.sos && canLocate && !st.here && C.mode !== 'walk') { const m = el('button', 'me', 'Use my location'); m.onclick = fromMe; c.lastChild.append(m); }
-      const l = el('ul', 'near'); for (const h of top) { const li = el('li'), b = el('button'), d = el('div', '', h.p.n); d.append(el('small', '', h.p.a)); b.append(d, el('span', '', h.len ? `${h.minutes} min` : 'Here')); b.onclick = () => { st.sel = h.p; C.look(h.p.p[0] / 10, h.p.p[1] / 10, 260); paint(); }; li.append(b); l.append(li); } c.append(l);
+      const l = el('ul', 'near'); for (const h of top) { const li = el('li'), b = el('button'), d = el('div', '', h.p.n); d.append(el('small', '', h.p.a)); if (!h.p.sos) { const s = el('small'); s.append(now(h.p)); d.append(s); } b.append(d, el('span', '', h.len ? `${h.minutes} min` : 'Here')); b.onclick = () => { st.sel = h.p; C.look(h.p.p[0] / 10, h.p.p[1] / 10, 260); paint(); }; li.append(b); l.append(li); } c.append(l);
       if (k.sos) { if (f.kind === 'aed') c.append(el('p', 'note', data.safety.note)); const p = el('p', 'note', 'Not an emergency? Campus Safety: '); p.append(call(data.safety.line, data.safety.line)); c.append(p); }
       acts(...(f.hits.length > f.show ? [['Show more', () => { const y = c.scrollTop; f.show += 20; paint(); c.scrollTop = y; }]] : []), ['Close', () => find(null)]); more('Show list', 'Hide list');
     } else if (st.same && st.to.spot) c.append(el('p', 'note', `${st.to.n} is in the building you start from: ${st.to.a}.`));
